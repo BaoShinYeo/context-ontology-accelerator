@@ -1,0 +1,20 @@
+{
+  "name": "workflows",
+  "namedInputs": { "default": ["python"] },
+  "implicitDependencies": ["common", "sources", "control-plane", "metric-service"],
+  "targets": {
+    "lint": {
+      "command": "uv run ruff check packages/workflows && uv run ruff format --check packages/workflows && uv run mypy packages/workflows/src --ignore-missing-imports --cache-dir packages/workflows/.mypy_cache"
+    },
+    "test": {
+      "inputs": ["default", "^default", "smithyModels"],
+      "command": "COVERAGE_FILE=packages/workflows/.coverage uv run pytest packages/workflows/tests/unit --tb=short --cov=packages/workflows/src --cov-report=term-missing --cov-report=xml:packages/workflows/coverage.xml --cov-fail-under=80 --junitxml=packages/workflows/junit.xml"
+    },
+    "format": {
+      "command": "uv run ruff format packages/workflows"
+    },
+    "format:check": {
+      "command": "uv run ruff format --check packages/workflows"
+    }
+  }
+}

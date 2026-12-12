@@ -82,6 +82,7 @@ members = [
     "packages/vkg",
     "packages/mcp-server",
     "packages/sources",
+    "packages/workflows",
     "coa-ai/workflow-agents",
     "libs/common",
     "smithy-generated/control-plane-python-server",
