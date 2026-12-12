@@ -33,6 +33,10 @@ dependencies = [
     "pydantic>=2.14.2",
 ]
 
+[project.optional-dependencies]
+# COA_PLATFORM=onprem: the OpenAI-compatible gateway backends (imported lazily).
+onprem = ["openai>=1.60", "httpx>=0.27"]
+
 # coa_common.testing (moto-backed fixtures for the packages' unit tests) ships in
 # the wheel but is imported only from tests, so moto is a dev dependency.
 [dependency-groups]
