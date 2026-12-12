@@ -173,7 +173,8 @@ def number_at(state: Mapping[str, Any], path: str) -> int | float:
         node = node[part]
     if isinstance(node, bool) or not isinstance(node, int | float):
         raise StatesRuntimeError(f"The JSONPath '{path}' does not resolve to a number")
-    return node
+    number: int | float = node
+    return number
 
 
 def worst_case_seconds(attempt: timedelta, retries: Sequence[Retrier], start_only: Sequence[Retrier] = ()) -> float:
