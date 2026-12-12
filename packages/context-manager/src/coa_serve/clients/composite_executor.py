@@ -38,6 +38,7 @@ from .base import QueryExecutor, QueryResult
 from .db_adapters import get_adapter, is_direct_query_engine
 from .redshift_data import RedshiftDataAPIExecutor
 from .source_db import SourceDBQueryExecutor
+from .trino import TrinoQueryExecutor
 
 logger = structlog.get_logger(__name__)
 
@@ -264,7 +265,7 @@ class CompositeQueryExecutor:
         if plan.route != "athena":
             raise SourceRouteError("sealed query route is unavailable")
         logger.info("composite_dispatch", route="athena_federation", data_source_id=plan.data_source_id)
-        if isinstance(self._athena, AthenaQueryExecutor):
+        if isinstance(self._athena, AthenaQueryExecutor | TrinoQueryExecutor):
             # Submit the authorized plan text unchanged. ``execute`` would prepare it
             # again, and a second preparation can return a different text, so the bytes
             # submitted would not be the bytes the plan's final ``evaluate`` read

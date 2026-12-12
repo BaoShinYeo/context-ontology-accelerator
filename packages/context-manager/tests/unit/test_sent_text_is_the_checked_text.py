@@ -613,10 +613,12 @@ class TestSealedRedshiftRouteIsCheckedToo:
         # exist, so this cannot quietly widen into the blanket "_"-prefix skip that
         # made this guard hollow in the first place.
         own_probe_methods = {"_check_live_columns"}
-        submit_call = re.compile(r"await (self\._start_statement|adapter\.run|self\._run_with_connection_retry)\(")
+        submit_call = re.compile(
+            r"await (self\._start_statement|adapter\.run|self\._run_with_connection_retry|self\._run_query)\("
+        )
         offenders: list[str] = []
         empty_scans: list[str] = []
-        for name in ("redshift_data.py", "athena.py", "source_db.py"):
+        for name in ("redshift_data.py", "athena.py", "source_db.py", "trino.py"):
             lines = (root / name).read_text().split("\n")
             current = None
             seen_check: set[str] = set()
@@ -638,7 +640,9 @@ class TestSealedRedshiftRouteIsCheckedToo:
                     offenders.append(f"{name}:{line_no} {fn}() submits without check_sent_text")
 
         # A listed exclusion that no longer exists would be silently broadening the scan.
-        all_source = "".join((root / n).read_text() for n in ("redshift_data.py", "athena.py", "source_db.py"))
+        all_source = "".join(
+            (root / n).read_text() for n in ("redshift_data.py", "athena.py", "source_db.py", "trino.py")
+        )
         stale = sorted(m for m in own_probe_methods if f"def {m}(" not in all_source)
         assert stale == [], f"excluded probe methods no longer exist, so the exclusion is now untargeted: {stale}"
 

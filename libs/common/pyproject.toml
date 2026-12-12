@@ -33,6 +33,11 @@ dependencies = [
     "pydantic>=2.14.2",
 ]
 
+# On-prem profile (COA_PLATFORM=onprem): Trino replaces Athena. Imported lazily, so the
+# AWS images do not need it.
+[project.optional-dependencies]
+onprem = ["trino>=0.333"]
+
 # coa_common.testing (moto-backed fixtures for the packages' unit tests) ships in
 # the wheel but is imported only from tests, so moto is a dev dependency.
 [dependency-groups]
