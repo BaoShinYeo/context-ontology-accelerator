@@ -33,6 +33,13 @@ dependencies = [
     "pydantic>=2.14.2",
 ]
 
+# Self-hosted backends for COA_PLATFORM=onprem. Imported lazily, so the AWS
+# profile never loads them.
+[project.optional-dependencies]
+onprem = [
+    "psycopg[binary]>=3.2",
+]
+
 # coa_common.testing (moto-backed fixtures for the packages' unit tests) ships in
 # the wheel but is imported only from tests, so moto is a dev dependency.
 [dependency-groups]
