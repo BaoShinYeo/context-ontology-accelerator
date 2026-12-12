@@ -10,6 +10,26 @@ chart creates a GatewayClass + Gateway and one HTTPRoute per entry in
 {{- fail "Enable only one of envoy-gateway or ingress-nginx" }}
 {{- end }}
 {{- if $useGateway }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: coa-envoy-proxy
+  labels: {{- include "coa.labels" . | nindent 4 }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: {{ $ing.envoyProxy.replicas }}
+        {{- with $ing.envoyProxy.resources }}
+        container:
+          resources: {{- toYaml . | nindent 12 }}
+        {{- end }}
+      {{- with $ing.envoyProxy.serviceType }}
+      envoyService:
+        type: {{ . }}
+      {{- end }}
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
 metadata:
@@ -17,6 +37,11 @@ metadata:
   labels: {{- include "coa.labels" . | nindent 4 }}
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: coa-envoy-proxy
+    namespace: {{ .Release.Namespace }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway

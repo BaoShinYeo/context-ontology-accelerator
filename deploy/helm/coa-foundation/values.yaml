@@ -573,6 +573,13 @@ ingress-nginx:
 ingress:
   domain: coa.localtest.me
   gatewayClassName: coa-envoy
+  # Envoy data-plane Deployment created by Envoy Gateway for coa-gateway.
+  envoyProxy:
+    replicas: 1
+    serviceType: LoadBalancer
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}
   tls:
     secretName: ""   # TLS Secret for *.<domain>; empty = HTTP only
   routes:
