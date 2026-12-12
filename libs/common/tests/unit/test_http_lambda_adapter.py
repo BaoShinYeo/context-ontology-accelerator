@@ -20,6 +20,7 @@ from coa_common.http_lambda_adapter import (
     build_app,
     dispatch,
     proxy_result_to_http,
+    service_routes,
 )
 
 pytestmark = pytest.mark.unit
@@ -229,6 +230,42 @@ def test_handler_reference_is_imported_lazily() -> None:
     table = RouteTable([Route("/x", "GET", "json.dumps")])
     route = next(iter(table))
     assert table.handler_for(route) is json.dumps
+
+
+def test_unauthorized_route_skips_the_authorizer() -> None:
+    seen, handler = _capture()
+    table = RouteTable([Route("/namespaces", "OPTIONS", handler, authorized=False)])
+    result = dispatch(
+        table,
+        method="OPTIONS",
+        raw_path="/namespaces",
+        path="/namespaces",
+        raw_query="",
+        headers=[],
+        body=b"",
+        source_ip="",
+        authorizer=lambda e, c: (_ for _ in ()).throw(AssertionError("not called")),
+    )
+    assert result.status == 200
+    assert "authorizer" not in seen[0]["requestContext"]
+
+
+def test_service_routes_reads_the_routes_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    routes_file = tmp_path / "routes.json"
+    routes_file.write_text(
+        json.dumps(
+            [
+                {"path": "/a", "method": "GET", "service": "s1", "handler": "m.h", "authorized": True},
+                {"path": "/a", "method": "OPTIONS", "service": "s1", "handler": "m.h", "authorized": False},
+                {"path": "/b", "method": "GET", "service": "s2", "handler": "m.h"},
+            ]
+        )
+    )
+    monkeypatch.setenv("COA_ROUTES_FILE", str(routes_file))
+    routes = service_routes("s1")
+    assert [(r.resource, r.method, r.authorized) for r in routes] == [("/a", "GET", True), ("/a", "OPTIONS", False)]
+    with pytest.raises(ValueError, match="no routes"):
+        service_routes("missing")
 
 
 def test_handler_exception_is_502() -> None:

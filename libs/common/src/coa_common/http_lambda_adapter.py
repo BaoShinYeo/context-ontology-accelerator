@@ -22,12 +22,14 @@ import base64
 import fnmatch
 import importlib
 import json
+import os
 import re
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl
 
@@ -47,6 +49,9 @@ DEFAULT_STAGE = "onprem"
 DEFAULT_API_ID = "onprem"
 EXECUTE_API_ACTION = "execute-api:Invoke"
 HEALTH_PATH = "/health"
+ROUTES_FILE_ENV = "COA_ROUTES_FILE"
+HANDLER_TIMEOUT_ENV = "COA_HANDLER_TIMEOUT_S"
+ROUTES_FILE = Path("deploy/generated/routes.json")
 # API Gateway's integration timeout for the REST proxy integrations.
 DEFAULT_TIMEOUT_S = 29.0
 
@@ -65,12 +70,14 @@ class Route:
 
     ``handler`` is a callable or a ``"module.attr"`` reference, imported on first
     use so a service imports only the handlers it actually serves (several read
-    required environment at import time).
+    required environment at import time). ``authorized=False`` routes (the CORS
+    preflights) skip the authorizer, as their ``security: []`` does on AWS.
     """
 
     resource: str
     method: str
     handler: LambdaHandler | str
+    authorized: bool = True
     _pattern: re.Pattern[str] = field(init=False, repr=False, compare=False)
     specificity: tuple[int, ...] = field(init=False, repr=False, compare=False)
 
@@ -139,6 +146,33 @@ class RouteTable:
             cached = import_handler(route.handler)
             self._handlers[key] = cached
         return cached
+
+
+def find_routes_file(start: Iterable[Path] = ()) -> Path:
+    """``COA_ROUTES_FILE``, else the nearest ``deploy/generated/routes.json`` above ``start`` or the cwd."""
+    configured = os.environ.get(ROUTES_FILE_ENV)
+    if configured:
+        return Path(configured)
+    for base in [*start, Path.cwd()]:
+        for directory in [base, *base.resolve().parents]:
+            candidate = directory / ROUTES_FILE
+            if candidate.is_file():
+                return candidate
+    raise FileNotFoundError(f"{ROUTES_FILE} not found; set {ROUTES_FILE_ENV}")
+
+
+def service_routes(service: str, routes_file: Path | None = None) -> list[Route]:
+    """The routes ``scripts/onprem/gen_routes.py`` assigned to ``service`` (a ``packages/`` directory name)."""
+    path = routes_file or find_routes_file([Path(__file__).parent])
+    entries = json.loads(path.read_text())
+    routes = [
+        Route(e["path"], e["method"], e["handler"], authorized=bool(e.get("authorized", True)))
+        for e in entries
+        if e["service"] == service
+    ]
+    if not routes:
+        raise ValueError(f"{path} has no routes for service {service!r}")
+    return routes
 
 
 def import_handler(ref: str) -> LambdaHandler:
@@ -440,7 +474,7 @@ def dispatch(
         api_id=config.api_id,
     )
     log = logger.bind(request_id=request_id, method=method, resource=resource)
-    if authorizer is not None:
+    if authorizer is not None and route.authorized:
         if not any(k.lower() == "authorization" and v for k, v in headers):
             return _json_result(401, _UNAUTHORIZED)
         arn = method_arn(api_id=config.api_id, stage=config.stage, method=method, path=raw_path)
@@ -503,3 +537,18 @@ def build_app(
 
     methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
     return Starlette(routes=[StarletteRoute("/{path:path}", endpoint, methods=methods)])
+
+
+def build_service_app(service: str, *, routes_file: Path | None = None) -> Starlette:
+    """The on-prem app of one Lambda-only service: its generated routes behind the OIDC authorizer.
+
+    ``COA_HANDLER_TIMEOUT_S`` overrides the integration timeout the handlers see.
+    """
+    from coa_common.http_authorizer import onprem_api_authorizer
+
+    timeout_s = float(os.environ.get(HANDLER_TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
+    return build_app(
+        service_routes(service, routes_file),
+        authorizer=onprem_api_authorizer(),
+        config=AdapterConfig(function_name=service, timeout_s=timeout_s),
+    )

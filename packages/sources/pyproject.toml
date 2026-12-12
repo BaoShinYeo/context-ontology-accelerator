@@ -17,6 +17,10 @@ dependencies = [
     "structlog>=25.5.0",
 ]
 
+[project.optional-dependencies]
+# On-prem profile: coa_sources.http_app serves the API Lambda over HTTP.
+onprem = ["coa-common[onprem]"]
+
 # deptry (ci/deptry.yml). Imported inside the code for one image or Lambda bundle, and installed
 # there from that code's requirements.txt (database drivers, the preprocessing and kg-build stacks).
 [tool.deptry.per_rule_ignores]
