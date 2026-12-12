@@ -1,0 +1,98 @@
+{{- /*
+North-south routing for foundation UIs/APIs. With Envoy Gateway enabled the
+chart creates a GatewayClass + Gateway and one HTTPRoute per entry in
+`ingress.routes`; with ingress-nginx it creates Ingress objects instead.
+*/ -}}
+{{- $ing := .Values.ingress }}
+{{- $useGateway := index .Values "envoy-gateway" "enabled" }}
+{{- $useNginx := index .Values "ingress-nginx" "enabled" }}
+{{- if and $useGateway $useNginx }}
+{{- fail "Enable only one of envoy-gateway or ingress-nginx" }}
+{{- end }}
+{{- if $useGateway }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ $ing.gatewayClassName }}
+  labels: {{- include "coa.labels" . | nindent 4 }}
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: coa-gateway
+  labels: {{- include "coa.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: {{ $ing.gatewayClassName }}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    {{- if $ing.tls.secretName }}
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: {{ $ing.tls.secretName }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+    {{- end }}
+{{- end }}
+{{- range $name, $r := $ing.routes }}
+{{- if and $r.enabled (or $useGateway $useNginx) }}
+{{- $host := printf "%s.%s" ($r.subdomain | default $name) $ing.domain }}
+---
+{{- if $useGateway }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: coa-{{ $name }}
+  labels: {{- include "coa.labels" $ | nindent 4 }}
+spec:
+  parentRefs:
+    - name: coa-gateway
+  hostnames:
+    - {{ $host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ $r.service }}
+          port: {{ $r.port }}
+{{- else }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: coa-{{ $name }}
+  labels: {{- include "coa.labels" $ | nindent 4 }}
+spec:
+  ingressClassName: nginx
+  {{- if $ing.tls.secretName }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ $ing.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $r.service }}
+                port:
+                  number: {{ $r.port }}
+{{- end }}
+{{- end }}
+{{- end }}

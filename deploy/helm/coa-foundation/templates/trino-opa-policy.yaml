@@ -1,0 +1,58 @@
+{{- /* Trino access-control policy, loaded into OPA by the kube-mgmt sidecar. */ -}}
+{{- if and .Values.opa.enabled .Values.trino.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coa-trino-policy
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+    openpolicyagent.org/policy: rego
+data:
+  trino.rego: |
+    {{- if .Values.trinoPolicy.rego }}
+    {{- .Values.trinoPolicy.rego | nindent 4 }}
+    {{- else }}
+    package trino
+
+    import rego.v1
+
+    default allow := false
+
+    admins := {{ .Values.trinoPolicy.admins | toJson }}
+
+    read_operations := {
+      "AccessCatalog", "ExecuteFunction", "ExecuteQuery", "FilterCatalogs",
+      "FilterColumns", "FilterFunctions", "FilterSchemas", "FilterTables",
+      "FilterViewQueryOwnedBy", "KillQueryOwnedBy", "ReadSystemInformation",
+      "SelectFromColumns", "ShowColumns", "ShowFunctions", "ShowSchemas",
+      "ShowTables", "ViewQueryOwnedBy",
+    }
+
+    allow if input.context.identity.user in admins
+
+    {{- if .Values.trinoPolicy.readOnlyForAll }}
+
+    allow if input.action.operation in read_operations
+    {{- end }}
+
+    batch contains i if {
+      some i
+      raw_resource := input.action.filterResources[i]
+      allow with input.action.resource as raw_resource
+    }
+
+    # FilterColumns sends one table with many columns; indices refer to columns.
+    batch contains i if {
+      some i
+      input.action.operation == "FilterColumns"
+      count(input.action.filterResources) == 1
+      raw_resource := input.action.filterResources[0]
+      count(raw_resource.table.columns) > 0
+      new_resources := [
+        object.union(raw_resource, {"table": {"column": column_name}}) |
+        some column_name in raw_resource.table.columns
+      ]
+      allow with input.action.resource as new_resources[i]
+    }
+    {{- end }}
+{{- end }}

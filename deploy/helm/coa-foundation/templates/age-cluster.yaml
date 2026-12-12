@@ -1,0 +1,46 @@
+{{- /*
+Apache AGE (openCypher on PostgreSQL) as a dedicated CloudNativePG cluster.
+The upstream apache/age image is built on the Debian postgres image, so it runs
+as UID/GID 999 rather than the CNPG default of 26.
+*/ -}}
+{{- if and .Values.age.enabled .Values.customResources.enabled }}
+{{- $age := .Values.age }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $age.clusterName }}
+  labels: {{- include "coa.labels" . | nindent 4 }}
+spec:
+  instances: {{ $age.instances }}
+  imageName: {{ $age.imageName }}
+  postgresUID: {{ $age.postgresUID }}
+  postgresGID: {{ $age.postgresGID }}
+  primaryUpdateStrategy: unsupervised
+  postgresql:
+    shared_preload_libraries:
+      - age
+    parameters: {{- toYaml $age.parameters | nindent 6 }}
+  bootstrap:
+    initdb:
+      database: {{ $age.database }}
+      owner: {{ $age.owner }}
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS age;
+        - ALTER DATABASE {{ $age.database }} SET search_path = ag_catalog, "$user", public;
+  storage:
+    size: {{ $age.storage.size }}
+    {{- with $age.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  {{- with $age.resources }}
+  resources: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $age.affinity }}
+  affinity: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  monitoring:
+    enablePodMonitor: {{ $age.monitoring.enablePodMonitor }}
+  {{- with $age.backup }}
+  backup: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

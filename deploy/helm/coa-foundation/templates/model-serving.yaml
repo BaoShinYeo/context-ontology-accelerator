@@ -1,0 +1,115 @@
+{{- /*
+Optional in-cluster model servers behind LiteLLM. Both are plain Deployments:
+vLLM (OpenAI-compatible chat/completions) and Hugging Face TEI (embeddings).
+*/ -}}
+{{- range $name, $s := dict "vllm" .Values.vllm "tei" .Values.tei }}
+{{- if $s.enabled }}
+{{- $sel := dict "app.kubernetes.io/name" $name "app.kubernetes.io/instance" $.Release.Name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coa-{{ $name }}
+  labels:
+    {{- include "coa.labels" $ | nindent 4 }}
+    {{- toYaml $sel | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- toYaml $sel | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $s.port }}
+      targetPort: http
+{{- if $s.cache.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: coa-{{ $name }}-cache
+  labels: {{- include "coa.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $s.cache.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $s.cache.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coa-{{ $name }}
+  labels:
+    {{- include "coa.labels" $ | nindent 4 }}
+    {{- toYaml $sel | nindent 4 }}
+spec:
+  replicas: {{ $s.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- toYaml $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- toYaml $sel | nindent 8 }}
+    spec:
+      containers:
+        - name: {{ $name }}
+          image: "{{ $s.image.repository }}:{{ $s.image.tag }}"
+          imagePullPolicy: {{ $s.image.pullPolicy }}
+          args: {{- toYaml $s.args | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $s.port }}
+          env:
+            - name: HF_HOME
+              value: /data
+            {{- if $s.hfTokenSecret }}
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $s.hfTokenSecret }}
+                  key: HF_TOKEN
+            {{- end }}
+            {{- range $k, $v := $s.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90
+          resources: {{- include "coa.gpuResources" (dict "resources" $s.resources "gpu" $s.gpu) | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: /data
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: cache
+          {{- if $s.cache.enabled }}
+          persistentVolumeClaim:
+            claimName: coa-{{ $name }}-cache
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $s.shmSize }}
+      {{- with $s.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

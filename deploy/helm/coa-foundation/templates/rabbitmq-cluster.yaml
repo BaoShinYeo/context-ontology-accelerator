@@ -1,0 +1,32 @@
+{{- if and .Values.rabbitmq.enabled .Values.customResources.enabled }}
+{{- $r := .Values.rabbitmq }}
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: {{ $r.name }}
+  labels: {{- include "coa.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $r.replicas }}
+  {{- with $r.image }}
+  image: {{ . }}
+  {{- end }}
+  {{- with $r.resources }}
+  resources: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  persistence:
+    storage: {{ $r.persistence.storage }}
+    {{- with $r.persistence.storageClassName }}
+    storageClassName: {{ . }}
+    {{- end }}
+  {{- with $r.affinity }}
+  affinity: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rabbitmq:
+    additionalPlugins: {{- toYaml $r.additionalPlugins | nindent 6 }}
+    {{- with $r.additionalConfig }}
+    additionalConfig: | {{- . | nindent 6 }}
+    {{- end }}
+  {{- with $r.override }}
+  override: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
