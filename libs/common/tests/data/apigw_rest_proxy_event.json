@@ -1,0 +1,90 @@
+{
+  "resource": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/metadata",
+  "path": "/namespaces/ns-1/sources/src%2F1/tables/orders/metadata",
+  "httpMethod": "PATCH",
+  "headers": {
+    "accept": "application/json",
+    "authorization": "Bearer eyJhbGciOiJSUzI1NiJ9.e30.sig",
+    "content-type": "application/json",
+    "Host": "api.example.test",
+    "user-agent": "smithy-ts/1.0",
+    "x-amz-user-agent": "aws-sdk-js/1.0",
+    "X-Amzn-Trace-Id": "Root=1-6759a2a1-0123456789abcdef01234567",
+    "X-Forwarded-For": "198.51.100.7",
+    "X-Forwarded-Port": "443",
+    "X-Forwarded-Proto": "https",
+    "x-coa-tag": "second"
+  },
+  "multiValueHeaders": {
+    "accept": ["application/json"],
+    "authorization": ["Bearer eyJhbGciOiJSUzI1NiJ9.e30.sig"],
+    "content-type": ["application/json"],
+    "Host": ["api.example.test"],
+    "user-agent": ["smithy-ts/1.0"],
+    "x-amz-user-agent": ["aws-sdk-js/1.0"],
+    "X-Amzn-Trace-Id": ["Root=1-6759a2a1-0123456789abcdef01234567"],
+    "X-Forwarded-For": ["198.51.100.7"],
+    "X-Forwarded-Port": ["443"],
+    "X-Forwarded-Proto": ["https"],
+    "x-coa-tag": ["first", "second"]
+  },
+  "queryStringParameters": {
+    "dryRun": "true",
+    "column": "b c",
+    "empty": ""
+  },
+  "multiValueQueryStringParameters": {
+    "dryRun": ["true"],
+    "column": ["a", "b c"],
+    "empty": [""]
+  },
+  "pathParameters": {
+    "namespaceId": "ns-1",
+    "sourceId": "src%2F1",
+    "tableId": "orders"
+  },
+  "stageVariables": null,
+  "requestContext": {
+    "resourceId": "abc123",
+    "authorizer": {
+      "userId": "ada@example.test",
+      "sub": "6f1c-sub",
+      "email": "ada@example.test",
+      "groups": "stewards,analysts",
+      "groupsJson": "[\"stewards\",\"analysts\"]",
+      "globalRoles": "",
+      "tokenType": "JWT",
+      "principalId": "ada@example.test",
+      "integrationLatency": 41
+    },
+    "resourcePath": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/metadata",
+    "httpMethod": "PATCH",
+    "extendedRequestId": "CxYzAFPuIAMEbPw=",
+    "requestTime": "11/Dec/2026:14:03:13 +0000",
+    "path": "/prod/namespaces/ns-1/sources/src%2F1/tables/orders/metadata",
+    "accountId": "123456789012",
+    "protocol": "HTTP/1.1",
+    "stage": "prod",
+    "domainPrefix": "api",
+    "requestTimeEpoch": 1765461793000,
+    "requestId": "c6af9ac6-7b61-11e6-9a41-93e8deadbeef",
+    "identity": {
+      "cognitoIdentityPoolId": null,
+      "accountId": null,
+      "cognitoIdentityId": null,
+      "caller": null,
+      "sourceIp": "198.51.100.7",
+      "principalOrgId": null,
+      "accessKey": null,
+      "cognitoAuthenticationType": null,
+      "cognitoAuthenticationProvider": null,
+      "userArn": null,
+      "userAgent": "smithy-ts/1.0",
+      "user": null
+    },
+    "domainName": "api.example.test",
+    "apiId": "a1b2c3d4e5"
+  },
+  "body": "{\"description\": \"Orders — café\"}",
+  "isBase64Encoded": false
+}
