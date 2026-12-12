@@ -57,6 +57,7 @@ from coa_common.dao.base import QueryParams
 from coa_common.idempotency import idempotent_create
 from coa_common.language_tags import LanguageTagError
 from coa_common.logging import setup_logging
+from coa_common.message_bus import MessageBusError, get_message_bus
 from coa_common.metrics import emit_metric
 from coa_common.neptune_endpoints import (
     GRAPH_CLUSTER_CLAIM_ATTR,
@@ -1490,9 +1491,9 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
                 return api_response(500, {"error": "Internal server error"})
 
             try:
-                _get_sqs().send_message(
-                    QueueUrl=_SOURCE_DELETE_QUEUE_URL,
-                    MessageBody=json.dumps(
+                get_message_bus(sqs_client=_get_sqs()).publish(
+                    _SOURCE_DELETE_QUEUE_URL,
+                    json.dumps(
                         {
                             "namespace_id": namespace_id,
                             "source_id": source_id,
@@ -1501,7 +1502,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
                         }
                     ),
                 )
-            except ClientError:
+            except (ClientError, MessageBusError):
                 # The row stays DELETING with no worker coming, which is a lie.
                 # Mark it DELETE_FAILED so the source is visibly stuck and can be
                 # retried, rather than silently frozen mid-delete.
@@ -2413,10 +2414,7 @@ def _handle_rescan(
             # Shape the response before enqueueing: once SQS accepts the message
             # the run is live and must not be rolled back by a later failure.
             response_item = _item_to_detail(updated_item)
-            _get_sqs().send_message(
-                QueueUrl=_INGESTION_QUEUE_URL,
-                MessageBody=json.dumps(sqs_body, default=str),
-            )
+            get_message_bus(sqs_client=_get_sqs()).publish(_INGESTION_QUEUE_URL, json.dumps(sqs_body, default=str))
         except Exception:
             # Any failure after the claim (read, config, serialization, enqueue)
             # must release it, or the source stays REGISTERED with no run behind it.
@@ -2546,9 +2544,9 @@ def _handle_rescan(
             return api_response(500, {"error": "Internal server error"})
 
         try:
-            _get_sqs().send_message(
-                QueueUrl=_SCAN_QUEUE_URL,
-                MessageBody=json.dumps(
+            get_message_bus(sqs_client=_get_sqs()).publish(
+                _SCAN_QUEUE_URL,
+                json.dumps(
                     {
                         # The trigger derives the bare sourceId from this for the
                         # execution input, where the state machine's SCAN_FAILED step
@@ -2566,7 +2564,7 @@ def _handle_rescan(
                     }
                 ),
             )
-        except ClientError:
+        except (ClientError, MessageBusError):
             logger.exception("sqs_send_failed", source_id=source_id)
             # Nothing will ever run this scan, and no state machine started, so the
             # reaper cannot help either. Without this the source sits in SCANNING
@@ -2741,11 +2739,10 @@ def _reverify_graph_source(
         return api_response(500, {"error": "Internal server error"})
 
     try:
-        _get_sqs().send_message(
-            QueueUrl=_GRAPH_VERIFY_QUEUE_URL,
-            MessageBody=verify_message(source_id, namespace_id, scan_job_sk),
+        get_message_bus(sqs_client=_get_sqs()).publish(
+            _GRAPH_VERIFY_QUEUE_URL, verify_message(source_id, namespace_id, scan_job_sk)
         )
-    except (ClientError, BotoCoreError):
+    except (ClientError, BotoCoreError, MessageBusError):
         logger.exception("graph_verify_enqueue_failed", source_id=source_id)
         _release_lock()
         _get_scan_dao().update(

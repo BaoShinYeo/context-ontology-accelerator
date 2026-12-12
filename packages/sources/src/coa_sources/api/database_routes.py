@@ -33,6 +33,7 @@ import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from coa_common.dao import QueryPageCapExceededError, QueryParams
 from coa_common.domain_models import Table
+from coa_common.message_bus import MessageBusError, get_message_bus
 from coa_common.metadata_store import AssetResult, SMUSClient
 from coa_common.response import api_response, iso_to_epoch
 from coa_common.s3 import get_s3_client, read_file_bytes, upload_json
@@ -998,11 +999,10 @@ def _enqueue_graph_verify(source_id: str, namespace_id: str, scan_job_sk: str) -
         logger.error("graph_verify_queue_not_configured", source_id=source_id)
         return False
     try:
-        _get_sqs().send_message(
-            QueueUrl=_GRAPH_VERIFY_QUEUE_URL,
-            MessageBody=verify_message(source_id, namespace_id, scan_job_sk),
+        get_message_bus(sqs_client=_get_sqs()).publish(
+            _GRAPH_VERIFY_QUEUE_URL, verify_message(source_id, namespace_id, scan_job_sk)
         )
-    except (ClientError, BotoCoreError):
+    except (ClientError, BotoCoreError, MessageBusError):
         logger.exception("graph_verify_enqueue_failed", source_id=source_id)
         return False
     return True
@@ -1434,9 +1434,9 @@ def _create_database_source(db_req: Any, namespace_id: str, *, namespace_languag
     # scanJobId uses a fresh UUID (matching old logic) so each execution has a unique name.
     if _SCAN_QUEUE_URL:
         try:
-            _get_sqs().send_message(
-                QueueUrl=_SCAN_QUEUE_URL,
-                MessageBody=json.dumps(
+            get_message_bus(sqs_client=_get_sqs()).publish(
+                _SCAN_QUEUE_URL,
+                json.dumps(
                     {
                         "datasourceId": f"DS#{source_id}",
                         "sourceId": source_id,
@@ -1450,7 +1450,7 @@ def _create_database_source(db_req: Any, namespace_id: str, *, namespace_languag
                     }
                 ),
             )
-        except ClientError:
+        except (ClientError, MessageBusError):
             # The scan never started, so the source must not be left orphaned
             # (a REGISTERED source that never scans) or mislabeled SCAN_FAILED
             # (which implies a scan ran and failed). Roll back the partial create
@@ -3159,11 +3159,8 @@ def _enqueue_bulk_review(
         "isRescan": is_rescan,
     }
     try:
-        _get_sqs().send_message(
-            QueueUrl=_REVIEW_QUEUE_URL,
-            MessageBody=json.dumps(payload),
-        )
-    except ClientError:
+        get_message_bus(sqs_client=_get_sqs()).publish(_REVIEW_QUEUE_URL, json.dumps(payload))
+    except (ClientError, MessageBusError):
         logger.exception("enqueue_bulk_review_failed", source_id=source_id)
         return api_response(500, {"error": "Failed to enqueue bulk review"})
     return None

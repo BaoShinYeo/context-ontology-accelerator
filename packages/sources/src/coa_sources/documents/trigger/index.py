@@ -41,6 +41,7 @@ from coa_common.constants import (
 from coa_common.dao import DynamoDBDAO
 from coa_common.language_tags import LanguageTagError, canonicalize_language_tag, effective_namespace_language
 from coa_common.logging import setup_logging
+from coa_common.message_bus import get_message_bus
 
 setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
 logger = structlog.get_logger(__name__)
@@ -466,10 +467,8 @@ def _defer_until_capacity(body: dict) -> None:
 
     The body carries the run, so the returning copy addresses the same execution.
     """
-    sqs_client.send_message(
-        QueueUrl=_INGESTION_QUEUE_URL,
-        MessageBody=json.dumps(body),
-        DelaySeconds=_ADMISSION_RETRY_DELAY_SECONDS,
+    get_message_bus(sqs_client=sqs_client).publish(
+        _INGESTION_QUEUE_URL, json.dumps(body), delay_s=_ADMISSION_RETRY_DELAY_SECONDS
     )
 
 

@@ -22,16 +22,14 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from importlib import import_module
+from typing import Any, Literal, Protocol
 
 import boto3
 import structlog
 
 from .aws_config import sync_boto_config
 from .platform import is_onprem
-
-if TYPE_CHECKING:
-    import hvac  # type: ignore[import-untyped]
 
 logger = structlog.get_logger(__name__)
 
@@ -123,7 +121,7 @@ def openbao_path(secret_id: str) -> str:
 class OpenBaoProvider:
     """OpenBao / Vault KV v2 secrets engine."""
 
-    def __init__(self, client: hvac.Client, mount: str = DEFAULT_OPENBAO_MOUNT):
+    def __init__(self, client: Any, mount: str = DEFAULT_OPENBAO_MOUNT):
         """Read from the KV v2 engine at ``mount`` with an authenticated ``client``."""
         self._client = client
         self._mount = mount
@@ -131,8 +129,7 @@ class OpenBaoProvider:
     @classmethod
     def from_env(cls) -> OpenBaoProvider:
         """Build an authenticated provider from the ``COA_OPENBAO_*`` variables."""
-        import hvac
-
+        hvac = import_module("hvac")
         addr = os.environ.get(OPENBAO_ADDR_ENV, "")
         if not addr:
             raise ValueError(f"{OPENBAO_ADDR_ENV} must be set when COA_PLATFORM=onprem")
@@ -171,8 +168,9 @@ class OpenBaoProvider:
 
 
 def _hvac_call(path: str, fn: Callable[[], Any]) -> Any:
-    import hvac.exceptions as hvac_exc  # type: ignore[import-untyped]
     import requests
+
+    hvac_exc = import_module("hvac.exceptions")
 
     try:
         return fn()
