@@ -34,6 +34,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from coa_common.dao import QueryPageCapExceededError, QueryParams
 from coa_common.domain_models import Table
 from coa_common.metadata_store import AssetResult, SMUSClient
+from coa_common.platform import is_onprem
 from coa_common.response import api_response, iso_to_epoch
 from coa_common.s3 import get_s3_client, read_file_bytes, upload_json
 from coa_common.sparql_config import (
@@ -70,6 +71,7 @@ from coa_sources.database.connectors.athena_catalog import (
 )
 from coa_sources.database.connectors.filters import athena_federation_addressable
 from coa_sources.database.connectors.jdbc import DIRECT_QUERY_ENGINES
+from coa_sources.database.connectors.trino_catalog import unsupported_reason
 from coa_sources.database.databricks import (
     DatabricksConfigError,
     DatabricksConfigExistsError,
@@ -1048,6 +1050,10 @@ def _create_database_source(db_req: Any, namespace_id: str, *, namespace_languag
     # keeps the trailing `else` of the sub-type resolution from reading it as Glue.
     if sparql_config is not None:
         return _create_sparql_source(sparql_config, name, namespace_id)
+
+    if is_onprem() and (custom_connector_config is not None or databricks_config is not None):
+        unsupported = SourceSubType.DATABRICKS_SQL_WAREHOUSE if databricks_config else SourceSubType.CUSTOM_CONNECTOR
+        return api_response(400, {"error": unsupported_reason(unsupported.value)})
 
     if custom_connector_config is not None:
         error = _validate_custom_connector_configuration(custom_connector_config)

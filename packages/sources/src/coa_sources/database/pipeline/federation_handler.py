@@ -34,6 +34,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from coa_common import async_boto_config
 from coa_common.constants import namespace_tag_condition_patterns, namespace_tag_key
 from coa_common.dao import DynamoDBDAO
+from coa_common.platform import is_onprem
 from coa_control_plane_server.models.source_sub_type import SourceSubType
 
 from coa_sources.database.connector_binding import ConnectorBindingError, require_connector_namespace_binding
@@ -49,6 +50,7 @@ from coa_sources.database.glue_ownership import (
     GlueOwnershipError,
     assert_namespace_may_catalog,
 )
+from coa_sources.database.pipeline import trino_federation
 from coa_sources.database.secret_binding import SecretNamespaceBindingError, require_secret_namespace_binding
 from coa_sources.database.sub_types import CONNECTOR_BACKED_SUB_TYPES, GRAPH_BACKED_SUB_TYPES
 
@@ -254,6 +256,16 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
 
     item = _get_dao().get(source_key) or {}
     sub_type = item.get("sourceSubType")
+
+    if is_onprem():
+        return trino_federation.provision(
+            item,
+            dao=_get_dao(),
+            source_key=source_key,
+            source_id=source_id,
+            datasource_id=datasource_id,
+            namespace_id=namespace_id,
+        )
 
     # GLUE_DATABASE sources need no catalog provisioning but still need an LF
     # SELECT grant so the serve runtime role can query LF-governed Glue tables in

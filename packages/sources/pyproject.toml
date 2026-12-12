@@ -17,6 +17,11 @@ dependencies = [
     "structlog>=25.5.0",
 ]
 
+# On-prem profile (COA_PLATFORM=onprem): Trino dynamic catalogs replace Glue/Athena
+# catalogs. Imported lazily, so the AWS images do not need it.
+[project.optional-dependencies]
+onprem = ["trino>=0.333"]
+
 # deptry (ci/deptry.yml). Imported inside the code for one image or Lambda bundle, and installed
 # there from that code's requirements.txt (database drivers, the preprocessing and kg-build stacks).
 [tool.deptry.per_rule_ignores]
