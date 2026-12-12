@@ -48,6 +48,7 @@ import boto3
 import structlog
 from coa_common import resolve_region, sync_boto_config
 from coa_common.secret_binding import check_secret_namespace_binding
+from coa_common.secrets import get_secrets_provider
 
 from ..tier2.sql_firewall import SQLFirewall
 from .base import QueryResult, instrumented
@@ -482,6 +483,9 @@ class SourceDBQueryExecutor:
             except Exception as exc:
                 logger.warning(close_event, cache_key=cache_key, error=str(exc))
 
+    def _read_secret(self, secret_arn: str) -> str:
+        return get_secrets_provider(region=self._region, client=self._secrets).get_secret_string(secret_arn)
+
     async def _resolve_credentials(
         self, namespace: str, data_source_id: str, admitted_source: dict[str, Any] | None = None
     ) -> DBCredentials:
@@ -558,13 +562,10 @@ class SourceDBQueryExecutor:
             )
 
         schema = _resolve_search_path(item, config, engine_type)
-        secret_response = await loop.run_in_executor(
-            _EXECUTOR,
-            lambda arn=secret_arn: self._secrets.get_secret_value(SecretId=arn),
-        )
+        secret_string = await loop.run_in_executor(_EXECUTOR, self._read_secret, secret_arn)
 
         try:
-            raw = json.loads(secret_response["SecretString"])
+            raw = json.loads(secret_string)
             return DBCredentials(
                 username=raw["username"],
                 password=raw["password"],
