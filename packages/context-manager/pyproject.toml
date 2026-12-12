@@ -69,6 +69,15 @@ dependencies = [
     "pyparsing>=3.3.2",
 ]
 
+[project.optional-dependencies]
+# Self-hosted stack (COA_PLATFORM=onprem). graphrag imports these lazily for its
+# bolt:// / neo4j:// graph store and postgres:// (pgvector) vector store.
+onprem = [
+    "neo4j>=5.20",
+    "psycopg2-binary>=2.9",
+    "pgvector>=0.3",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

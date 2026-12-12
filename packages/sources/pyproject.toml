@@ -17,6 +17,15 @@ dependencies = [
     "structlog>=25.5.0",
 ]
 
+[project.optional-dependencies]
+# Self-hosted kg-build (COA_PLATFORM=onprem): graphrag's Neo4j graph store and
+# pgvector vector store.
+onprem = [
+    "neo4j>=5.20",
+    "psycopg2-binary>=2.9",
+    "pgvector>=0.3",
+]
+
 # deptry (ci/deptry.yml). Imported inside the code for one image or Lambda bundle, and installed
 # there from that code's requirements.txt (database drivers, the preprocessing and kg-build stacks).
 [tool.deptry.per_rule_ignores]
