@@ -35,7 +35,7 @@ def test_bedrock_client_caps_connection_pool(monkeypatch) -> None:
         captured["region_name"] = kwargs.get("region_name")
         return MagicMock()
 
-    monkeypatch.setattr(grounding.boto3, "client", _fake_client)
+    monkeypatch.setattr("boto3.client", _fake_client)
 
     svc = GroundingService(
         ontology_catalog=MagicMock(),

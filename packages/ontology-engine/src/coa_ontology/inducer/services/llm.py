@@ -10,6 +10,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from coa_common import async_boto_config
 from coa_common.bedrock import extract_text_blocks
 from coa_common.bedrock_metrics import CostTracker
+from coa_common.llm_gateway import bedrock_runtime_client
 
 from coa_ontology.inducer.services.grounding import _BEDROCK_MAX_POOL_CONNECTIONS
 
@@ -55,8 +56,7 @@ class LLMClient:
             # Same connection-pool cap as the grounding rerank client (see
             # grounding.py:_BEDROCK_MAX_POOL_CONNECTIONS) to prevent a future
             # pool-starvation footgun if this client is ever fanned out.
-            self._client = boto3.client(
-                "bedrock-runtime",
+            self._client = bedrock_runtime_client(
                 region_name=self.region,
                 config=async_boto_config(read_timeout=120, max_pool_connections=_BEDROCK_MAX_POOL_CONNECTIONS),
             )

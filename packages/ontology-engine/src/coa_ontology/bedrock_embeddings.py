@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 
 from coa_common import DEFAULT_EMBED_DIMENSIONS, DEFAULT_EMBED_MODEL_ID, BedrockEmbedder
+from coa_common.embeddings import make_embedder
 from coa_common.bedrock_metrics import CostTracker
 
 _MAX_WORKERS = 10
@@ -38,7 +39,7 @@ class BedrockEmbeddingClient:
         """Construct the client and its underlying Bedrock embedder."""
         self.model_id = model_id
         self.dimensions = dimensions
-        self._embedder = BedrockEmbedder(
+        self._embedder: BedrockEmbedder = make_embedder(
             model_id=model_id, dimensions=dimensions, region=region, max_workers=_MAX_WORKERS
         )
 

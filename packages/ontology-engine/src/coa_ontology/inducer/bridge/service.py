@@ -110,12 +110,11 @@ class BridgeLLM:
         ``max_pool_connections`` must be at least the number of threads calling
         :meth:`generate` at once, or they queue for a connection.
         """
-        import boto3
         from botocore.config import Config
+        from coa_common.llm_gateway import bedrock_runtime_client
 
         self.model_id = model_id
-        self._client = boto3.client(
-            "bedrock-runtime",
+        self._client = bedrock_runtime_client(
             region_name=region,
             config=Config(
                 read_timeout=read_timeout,

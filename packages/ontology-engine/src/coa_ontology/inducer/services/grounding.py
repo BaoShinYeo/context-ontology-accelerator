@@ -27,11 +27,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
 
-import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from coa_common import async_boto_config
 from coa_common.bedrock import extract_text_blocks
 from coa_common.bedrock_metrics import CostTracker
+from coa_common.llm_gateway import bedrock_runtime_client
 
 from coa_ontology.inducer.schemas import ConceptMatch, MatchCandidate
 from coa_ontology.inducer.services.unicode_normalization import (
@@ -532,8 +532,7 @@ class GroundingService:
     def bedrock(self):
         """Lazily create and cache the Bedrock runtime client for rerank calls."""
         if self._bedrock is None:
-            self._bedrock = boto3.client(
-                "bedrock-runtime",
+            self._bedrock = bedrock_runtime_client(
                 region_name=self._llm_region,
                 config=async_boto_config(read_timeout=120, max_pool_connections=_BEDROCK_MAX_POOL_CONNECTIONS),
             )

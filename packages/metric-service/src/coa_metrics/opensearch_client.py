@@ -33,6 +33,8 @@ from coa_common import (
     BedrockEmbedder,
     ontology_vector_index_name,
 )
+from coa_common.constants import DEFAULT_EMBED_DIMENSIONS
+from coa_common.embeddings import make_embedder
 from opensearchpy.exceptions import NotFoundError
 
 from coa_metrics import publication
@@ -44,7 +46,7 @@ logger = structlog.get_logger(__name__)
 OSS_ENDPOINT = os.getenv("OPENSEARCH_ENDPOINT", "")
 OSS_REGION = os.getenv("AWS_REGION", "us-east-1")
 OSS_INDEX_PREFIX = os.getenv("OSS_INDEX_PREFIX", "ontology-workbench-embeddings")
-OSS_DIMENSIONS = int(os.getenv("OSS_DIMENSIONS", "1024"))
+OSS_DIMENSIONS = int(os.getenv("OSS_DIMENSIONS", str(DEFAULT_EMBED_DIMENSIONS)))
 DEFAULT_NAMESPACE = os.getenv("DYNAMODB_DEFAULT_NAMESPACE", "default")
 
 BEDROCK_MODEL_ID = os.getenv("BEDROCK_EMBED_MODEL_ID", os.getenv("BEDROCK_MODEL_ID", DEFAULT_EMBED_MODEL_ID))
@@ -53,7 +55,7 @@ BEDROCK_REGION = os.getenv("BEDROCK_REGION", os.getenv("AWS_REGION", "us-east-1"
 
 def _make_embedder(*, read_timeout: float, retries: int) -> BedrockEmbedder:
     """An embedder with the same model/dimensions as ontology + serve, bounded for one write's upkeep."""
-    return BedrockEmbedder(
+    return make_embedder(
         model_id=BEDROCK_MODEL_ID,
         dimensions=OSS_DIMENSIONS,
         region=BEDROCK_REGION,

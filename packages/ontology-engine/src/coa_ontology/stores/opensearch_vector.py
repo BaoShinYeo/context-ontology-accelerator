@@ -31,7 +31,7 @@ from itertools import batched
 from typing import Any
 
 from coa_common import AossVectorClient, ontology_vector_index_name
-from coa_common.constants import GOVERNED_METRICS_ONTOLOGY_ID
+from coa_common.constants import DEFAULT_EMBED_DIMENSIONS, GOVERNED_METRICS_ONTOLOGY_ID
 
 from coa_ontology import governed_visibility
 from coa_ontology.stores.base import EmbeddingHit, VectorStore
@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 OSS_ENDPOINT = os.getenv("OSS_ENDPOINT", "")  # e.g. https://xxx.us-east-1.aoss.amazonaws.com
 OSS_REGION = os.getenv("OSS_REGION", os.getenv("AWS_REGION", "us-east-1"))
 OSS_INDEX = os.getenv("OSS_INDEX", "ontology-workbench-embeddings")
-OSS_DIMENSIONS = int(os.getenv("OSS_DIMENSIONS", "1024"))
+OSS_DIMENSIONS = int(os.getenv("OSS_DIMENSIONS", str(DEFAULT_EMBED_DIMENSIONS)))
 DEFAULT_NAMESPACE = os.getenv("DYNAMODB_DEFAULT_NAMESPACE", "default")
 
 

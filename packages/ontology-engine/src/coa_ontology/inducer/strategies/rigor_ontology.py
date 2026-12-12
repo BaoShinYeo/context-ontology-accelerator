@@ -23,10 +23,10 @@ import logging
 import os
 import re
 
-import boto3
 from coa_common import async_boto_config
 from coa_common.bedrock_metrics import CostTracker
 from coa_common.language_tags import DEFAULT_LANGUAGE, LanguageTagError, primary_language
+from coa_common.llm_gateway import bedrock_runtime_client
 from rdflib import OWL, RDF, RDFS, XSD, BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import SKOS
@@ -683,8 +683,7 @@ class RigorOntologyStrategy(InductionStrategy):
     # ── LLM calls ────────────────────────────────────────────────────
 
     def _get_llm_client(self, config: dict):
-        return boto3.client(
-            "bedrock-runtime",
+        return bedrock_runtime_client(
             region_name=config.get("llm_region", "us-east-1"),
             config=async_boto_config(read_timeout=120),
         )

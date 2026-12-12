@@ -25,6 +25,8 @@ from coa_common.guardrail_metrics import (
     filter_type_from_assessments,
     redacted_actions,
 )
+from coa_common.llm_gateway import GUARDRAIL_MODE_NONE, ConverseShim, gateway_settings
+from coa_common.platform import is_onprem
 
 if TYPE_CHECKING:
     from mypy_boto3_bedrock_runtime.type_defs import (
@@ -194,7 +196,12 @@ def make_bedrock_runtime_client(
     connection pool blocks on a connection, so the pool, not the thread count,
     becomes the real concurrency. It is never set below botocore's default.
     ``region`` defaults to :func:`coa_common.config.resolve_region`.
+
+    On ``COA_PLATFORM=onprem`` returns a :class:`coa_common.llm_gateway.ConverseShim`
+    with the same read timeout and retry budget instead.
     """
+    if is_onprem():
+        return ConverseShim(timeout_s=float(read_timeout), max_retries=max(0, max_attempts - 1))
     return boto3.client(
         "bedrock-runtime",
         region_name=region or resolve_region(),
@@ -234,6 +241,10 @@ class BedrockClient:
         """Build the Bedrock runtime client with adaptive retries (see class Args)."""
         self._region = region or resolve_region()
         self._model_id = model_id
+        if guardrail_id and is_onprem() and gateway_settings().guardrail_mode == GUARDRAIL_MODE_NONE:
+            # No guardrail is applied, so no ALLOW decision may be counted for one.
+            logger.warning("Guardrail %s ignored: COA_GUARDRAIL_MODE=none", guardrail_id)
+            guardrail_id = None
         self._guardrail_id = guardrail_id
         self._guardrail_version = guardrail_version or _DEFAULT_GUARDRAIL_VERSION
         self._max_input_chars = max_input_chars

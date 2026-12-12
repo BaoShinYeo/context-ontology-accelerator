@@ -433,6 +433,154 @@ class BedrockEmbedder:
         return self._embed_batch(texts, "document")
 
 
+class EmbeddingDimensionMismatchError(ValueError):
+    """Vectors of one size were about to be mixed with vectors of another.
+
+    Raised when the embedding model returns vectors whose length differs from the
+    configured dimensions, or when a write targets an index created for another
+    dimension. Either way the stored vectors came from a different model and k-NN
+    over a mix of them is meaningless, so the operator must re-embed.
+    """
+
+
+def dimension_mismatch_message(index: str, stored: int, expected: int) -> str:
+    """The operator-facing message for writing ``expected``-dim vectors into a ``stored``-dim index."""
+    return (
+        f"OpenSearch index {index!r} stores {stored}-dimension vectors but COA_EMBED_DIMENSIONS={expected}. "
+        "Vectors from different embedding models cannot share an index. Re-embed the namespace with "
+        "`uv run python scripts/onprem/reembed.py --namespace <id>` (or --all), or restore the "
+        "COA_EMBED_MODEL / COA_EMBED_DIMENSIONS the index was built with."
+    )
+
+
+_DEFAULT_GATEWAY_EMBED_BATCH_SIZE = 64
+
+
+class OpenAICompatEmbedder(BedrockEmbedder):
+    """:class:`BedrockEmbedder` over the OpenAI-compatible gateway's ``/embeddings`` (on-prem).
+
+    Same public API, batching, ordering, subdivide-on-timeout and cost metering as
+    the parent: the wire format is swapped by translating the parent's Cohere-shaped
+    batch body. Every document call is batched (``COA_EMBED_BATCH_SIZE``, default
+    64, at most 2048 per request).
+
+    Open-weight retrieval models are often asymmetric through an instruction prefix
+    rather than an input-type field; ``COA_EMBED_QUERY_PREFIX`` and
+    ``COA_EMBED_DOCUMENT_PREFIX`` supply it (e5: ``"query: "`` / ``"passage: "``).
+    ``dimensions`` is sent only when ``COA_EMBED_SEND_DIMENSIONS`` is truthy, for
+    Matryoshka-capable models; either way every returned vector must have exactly
+    ``dimensions`` elements or :class:`EmbeddingDimensionMismatchError` is raised.
+    """
+
+    def __init__(
+        self,
+        model_id: str | None = None,
+        dimensions: int | None = None,
+        region: str | None = None,
+        max_workers: int = 10,
+        read_timeout: float | None = None,
+        batch_size: int | None = None,
+        cost_tracker: CostTracker | None = None,
+        session_factory: Callable[[], boto3.session.Session] | None = None,
+        retries: int | None = None,
+    ) -> None:
+        """Resolve the gateway alias and dimensions; ``region`` / ``session_factory`` are accepted and unused."""
+        from coa_common.llm_gateway import gateway_settings, resolve_model
+
+        settings = gateway_settings()
+        super().__init__(
+            model_id=resolve_model(model_id or settings.embed_model, settings),
+            dimensions=dimensions if dimensions is not None else settings.embed_dimensions,
+            region=region or "onprem",
+            max_workers=max_workers,
+            read_timeout=read_timeout if read_timeout is not None else settings.timeout_s,
+            batch_size=1,
+            cost_tracker=cost_tracker,
+            retries=retries,
+        )
+        raw_batch = batch_size if batch_size is not None else int(os.getenv("COA_EMBED_BATCH_SIZE", "0") or 0)
+        self._batch_size = max(1, min(2048, raw_batch or _DEFAULT_GATEWAY_EMBED_BATCH_SIZE))
+        self._settings = settings
+        self._prefixes: dict[str, str] = {
+            "query": os.getenv("COA_EMBED_QUERY_PREFIX", ""),
+            "document": os.getenv("COA_EMBED_DOCUMENT_PREFIX", ""),
+        }
+        self._send_dimensions = os.getenv("COA_EMBED_SEND_DIMENSIONS", "").strip().lower() in ("1", "true", "yes")
+
+    @property
+    def client(self) -> Any:
+        """Lazily construct the ``openai.OpenAI`` gateway client (thread-safe)."""
+        if self._client is None:
+            with self._client_lock:
+                if self._client is None:
+                    from coa_common.llm_gateway import openai_client
+
+                    # The parent's halving and timeout retries own retry policy, as with botocore.
+                    self._client = openai_client(self._settings, timeout_s=self._read_timeout, max_retries=0)
+        return self._client
+
+    def _request_body(self, text: str, input_type: InputType) -> str:
+        return self._batch_request_body([text], input_type)
+
+    def _parse_response(self, body: dict[str, Any]) -> list[float]:
+        return self._parse_batch(body, 1)[0]
+
+    def _invoke(self, body: str, *, retry_timeouts: bool = True) -> dict[str, Any]:
+        """POST one ``/embeddings`` request for a Cohere-shaped batch body; answer Cohere-shaped."""
+        from coa_common.llm_gateway import to_client_error
+
+        request = json.loads(body)
+        prefix = self._prefixes["document" if request["input_type"] == "search_document" else "query"]
+        kwargs: dict[str, Any] = {"model": self.model_id, "input": [prefix + t for t in request["texts"]]}
+        if self._send_dimensions:
+            kwargs["dimensions"] = self.dimensions
+        attempt = 0
+        while True:
+            try:
+                resp = self.client.embeddings.create(**kwargs)
+                break
+            except Exception as exc:
+                mapped = to_client_error(exc, "Embeddings")
+                limit = _EMBED_MAX_RETRIES if self._retries is None else self._retries
+                if (
+                    not (retry_timeouts and isinstance(mapped, ClientError) and _is_retryable(mapped))
+                    or attempt >= limit
+                ):
+                    if mapped is exc:
+                        raise
+                    raise mapped from exc
+                self._emit("EmbedRetries")
+                time.sleep(_embed_backoff(attempt))
+                attempt += 1
+        vectors = [list(d.embedding) for d in sorted(resp.data, key=lambda d: d.index)]
+        for vector in vectors:
+            if len(vector) != self.dimensions:
+                raise EmbeddingDimensionMismatchError(
+                    f"Embedding model {self.model_id!r} returned {len(vector)}-dimension vectors but "
+                    f"COA_EMBED_DIMENSIONS={self.dimensions}. Set COA_EMBED_DIMENSIONS to the model's output size "
+                    "(and re-embed existing indices with scripts/onprem/reembed.py), or enable "
+                    "COA_EMBED_SEND_DIMENSIONS for a model that can truncate."
+                )
+        return {"embeddings": {"float": vectors}}
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Embed many documents in batches of ``batch_size``, order preserved."""
+        return self._embed_batch(texts, "document")
+
+
+def make_embedder(**kwargs: Any) -> BedrockEmbedder:
+    """The platform's embedder: :class:`BedrockEmbedder` on AWS, :class:`OpenAICompatEmbedder` on onprem.
+
+    Takes :class:`BedrockEmbedder`'s keyword arguments. On onprem an explicit
+    Bedrock ``model_id`` maps to the ``COA_EMBED_MODEL`` alias.
+    """
+    from coa_common.platform import is_onprem
+
+    if is_onprem():
+        return OpenAICompatEmbedder(**kwargs)
+    return BedrockEmbedder(**kwargs)
+
+
 def make_llama_index_embedding(
     model_id: str | None = None,
     dimensions: int = DEFAULT_EMBED_DIMENSIONS,
@@ -486,7 +634,7 @@ def _bedrock_embedder_llama_index_cls() -> Any:
 
         def _get_embedder(self) -> BedrockEmbedder:
             if self._embedder is None:
-                self._embedder = BedrockEmbedder(
+                self._embedder = make_embedder(
                     model_id=self.embed_model_id,
                     dimensions=self.embed_dimensions,
                     region=self.embed_region,
