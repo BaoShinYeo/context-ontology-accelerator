@@ -6,12 +6,18 @@
 Provides cross-account access via STS AssumeRole, basic S3 operations
 (list, download, upload), and ARN parsing.  Used by preprocessing Lambda,
 KG Build ECS, deletion pipeline, and the API layer.
+
+On ``COA_PLATFORM=onprem`` (an S3-compatible store such as MinIO or Ceph RGW)
+clients target ``AWS_ENDPOINT_URL_S3`` with ``COA_S3_ADDRESSING_STYLE``
+(default ``path``), presigned URLs are signed for ``COA_S3_PUBLIC_ENDPOINT_URL``
+when set, and cross-account STS AssumeRole is skipped.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from typing import Any
 
@@ -20,12 +26,32 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from coa_common.aws_config import async_boto_config
+from coa_common.platform import is_onprem
 
 logger = logging.getLogger(__name__)
 
 _STS_DURATION_SECONDS = 3600
 
 _ROLE_ARN_RE = re.compile(r"^arn:aws:iam::\d{12}:role/.+$")
+
+S3_ENDPOINT_ENV = "AWS_ENDPOINT_URL_S3"
+S3_PUBLIC_ENDPOINT_ENV = "COA_S3_PUBLIC_ENDPOINT_URL"
+S3_ADDRESSING_STYLE_ENV = "COA_S3_ADDRESSING_STYLE"
+
+
+def _onprem_client_kwargs(config: Config, *, public: bool = False) -> dict[str, Any]:
+    """Endpoint and addressing-style overrides for an S3-compatible store.
+
+    ``public`` selects the browser-reachable endpoint, which a presigned URL must
+    be signed for: the host is part of the SigV4 signature.
+    """
+    style = os.environ.get(S3_ADDRESSING_STYLE_ENV) or "path"
+    s3_options: Any = {**(getattr(config, "s3", None) or {}), "addressing_style": style}
+    kwargs: dict[str, Any] = {"config": config.merge(Config(s3=s3_options))}
+    endpoint = (os.environ.get(S3_PUBLIC_ENDPOINT_ENV) if public else None) or os.environ.get(S3_ENDPOINT_ENV)
+    if endpoint:
+        kwargs["endpoint_url"] = endpoint
+    return kwargs
 
 
 def regional_s3_client(region: str) -> Any:
@@ -35,12 +61,14 @@ def regional_s3_client(region: str) -> Any:
     307 redirect for a bucket outside us-east-1 until DNS propagates, and a
     browser does not follow it on a cross-origin request. Virtual addressing
     stops botocore rewriting the presigned URL onto the global name.
+
+    On onprem it targets the public endpoint instead, so every call it makes —
+    not only presigning — goes to that host.
     """
-    return boto3.client(
-        "s3",
-        region_name=region,
-        config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
-    )
+    config = Config(signature_version="s3v4", s3={"addressing_style": "virtual"})
+    if is_onprem():
+        return boto3.client("s3", region_name=region, **_onprem_client_kwargs(config, public=True))
+    return boto3.client("s3", region_name=region, config=config)
 
 
 def get_s3_client(
@@ -56,8 +84,16 @@ def get_s3_client(
         session_name: STS session name for auditing.
         config: Optional botocore Config. If not provided, the shared async
             preset (socket timeouts + bounded retries) is used.
+
+    On onprem ``role_arn`` is ignored: there is no STS, and the store's own
+    credentials come from the standard ``AWS_ACCESS_KEY_ID`` /
+    ``AWS_SECRET_ACCESS_KEY`` variables.
     """
     resolved = config if config is not None else async_boto_config()
+    if is_onprem():
+        if role_arn:
+            logger.info("Ignoring cross-account role on onprem: %s", role_arn)
+        return boto3.client("s3", **_onprem_client_kwargs(resolved))
     if role_arn:
         if not _ROLE_ARN_RE.match(role_arn):
             raise ValueError(
