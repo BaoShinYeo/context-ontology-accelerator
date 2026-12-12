@@ -188,6 +188,9 @@ def build_job_manifest(spec: dict[str, Any], namespace: str) -> dict[str, Any]:
     if spec.get("command"):
         container["command"] = list(spec["command"])
     overrides = {str(k): str(v) for k, v in (spec.get("environment") or {}).items()}
+    for inherited in spec.get("inherit_env") or []:
+        if os.environ.get(inherited):
+            overrides.setdefault(inherited, os.environ[inherited])
     env = [e for e in container.get("env", []) if e.get("name") not in overrides]
     env.extend({"name": k, "value": v} for k, v in overrides.items())
     container["env"] = env

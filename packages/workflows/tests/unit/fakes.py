@@ -3,6 +3,7 @@
 
 """Fake activities registered under the real activity names, recording every call."""
 
+import inspect
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -76,6 +77,8 @@ class Fakes:
         async def run_container_task(spec: dict[str, Any]) -> dict[str, Any]:
             self.calls.append(("run_container_task", spec))
             result = self._next(spec["task"], self.containers.get(spec["task"], []))
+            if inspect.isawaitable(result):
+                result = await result
             return result or {"jobName": spec["job_name"], "status": "SUCCEEDED"}
 
         @activity.defn(name="delete_container_task")

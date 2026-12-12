@@ -128,13 +128,15 @@ async def run_container(
     environment: dict[str, str],
     timeout: timedelta,
     command: list[str] | None = None,
+    inherit_env: Sequence[str] = (),
     retriers: Sequence[Retrier] = (),
 ) -> dict[str, Any]:
     """``EcsRunTask`` with ``RUN_JOB``: run the task's container and wait for it to exit.
 
     ``timeout`` is the state's ``taskTimeout`` (or, where the state has none,
     the execution's): when it passes the step fails ``States.Timeout`` and the
-    container is stopped.
+    container is stopped. ``inherit_env`` names worker variables copied into the
+    container when set (stack values the CDK put in the override).
     """
     workflow_id = workflow.info().workflow_id
 
@@ -146,6 +148,7 @@ async def run_container(
             "workflow_id": workflow_id,
             "environment": environment,
             "command": command,
+            "inherit_env": list(inherit_env),
             "timeout_seconds": int(timeout.total_seconds()),
         }
         try:

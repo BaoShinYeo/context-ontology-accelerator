@@ -164,6 +164,18 @@ def string_at(state: Mapping[str, Any], path: str) -> str:
     return str(node)
 
 
+def number_at(state: Mapping[str, Any], path: str) -> int | float:
+    """Resolve a ``$.a.b`` JsonPath to a number, as ``JsonPath.numberAt`` does."""
+    node: Any = state
+    for part in path.removeprefix("$.").split("."):
+        if not isinstance(node, Mapping) or part not in node:
+            raise StatesRuntimeError(f"The JSONPath '{path}' could not be found in the input")
+        node = node[part]
+    if isinstance(node, bool) or not isinstance(node, int | float):
+        raise StatesRuntimeError(f"The JSONPath '{path}' does not resolve to a number")
+    return node
+
+
 def worst_case_seconds(attempt: timedelta, retries: Sequence[Retrier], start_only: Sequence[Retrier] = ()) -> float:
     """Longest a state can run: every attempt at its timeout plus every retry wait.
 
