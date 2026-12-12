@@ -1,0 +1,21 @@
+image:
+  repository: ghcr.io/rabbitmq/cluster-operator
+  tag: "2.23.3"
+  pullPolicy: IfNotPresent
+
+replicas: 1
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 500Mi
+  limits:
+    cpu: 200m
+    memory: 500Mi
+
+# Validity of the self-signed webhook CA/certificate generated on first install.
+webhookCertValidityDays: 3650
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
