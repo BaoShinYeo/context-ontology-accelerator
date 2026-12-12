@@ -16,6 +16,7 @@ import boto3
 from coa_common.bedrock import DEFAULT_MODEL_ID, DEFAULT_RULE_MODEL_ID, BedrockClient
 from coa_common.config import resolve_region
 from coa_common.guardrail_metrics import COMPONENT_ONTOLOGY_SHAPES
+from coa_common.runtime_config import get_config_provider
 from coa_common.shacl.shape_source import has_rule_constructs, value_rule_checks_anything
 from rdflib import OWL, RDF, RDFS, Graph, URIRef
 
@@ -56,7 +57,7 @@ def _resolve_guardrail_id() -> str | None:
         return None
     try:
         ssm = boto3.client("ssm", region_name=_AWS_REGION)
-        return ssm.get_parameter(Name=_GUARDRAIL_SSM_PARAM)["Parameter"]["Value"]
+        return get_config_provider(client=ssm).get_parameter(_GUARDRAIL_SSM_PARAM)
     except Exception:
         log.warning("Failed to resolve guardrail from SSM %s — proceeding without", _GUARDRAIL_SSM_PARAM, exc_info=True)
         return None
