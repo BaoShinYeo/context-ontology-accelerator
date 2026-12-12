@@ -1,0 +1,109 @@
+{{- $root := . -}}
+{{- $workloads := include "coa.workloads" . | fromYaml -}}
+{{- $jobSa := printf "%s-job" (include "coa.fullname" .) -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $jobSa }}
+  labels:
+    {{- include "coa.componentLabels" (dict "root" . "name" "job") | nindent 4 }}
+automountServiceAccountToken: {{ .Values.serviceAccount.automountToken }}
+---
+# Lets the worker launch and supervise the batch Jobs rendered from the
+# `<fullname>-job-*` template ConfigMaps.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "coa.fullname" . }}-job-launcher
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, list, watch, delete, patch]
+  - apiGroups: [batch]
+    resources: [jobs/status]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames:
+      {{- range $name, $_ := .Values.jobTemplates }}
+      - {{ include "coa.fullname" $root }}-job-{{ $name }}
+      {{- end }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "coa.fullname" . }}-job-launcher
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "coa.fullname" . }}-job-launcher
+subjects:
+  {{- range $name, $spec := $workloads }}
+  {{- if $spec.createsJobs }}
+  - kind: ServiceAccount
+    name: {{ include "coa.serviceAccountName" (dict "root" $root "name" $name) }}
+    namespace: {{ $root.Release.Namespace }}
+  {{- end }}
+  {{- end }}
+{{- range $name, $tmpl := .Values.jobTemplates }}
+{{- $spec := include "coa.merge" (list $root.Values.componentDefaults $tmpl) | fromYaml }}
+{{- $ctx := dict "root" $root "name" $name "spec" $spec }}
+---
+# Job skeleton for the worker: it sets metadata.name (or generateName) and
+# appends its args, then creates the Job in this namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "coa.fullname" $root }}-job-{{ $name }}
+  labels:
+    {{- include "coa.componentLabels" $ctx | nindent 4 }}
+    coa.io/job-template: {{ $name | quote }}
+data:
+  job.yaml: |
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      generateName: {{ include "coa.fullname" $root }}-{{ $name }}-
+      namespace: {{ $root.Release.Namespace }}
+      labels:
+        {{- include "coa.componentLabels" (dict "root" $root "name" (printf "job-%s" $name)) | nindent 8 }}
+        coa.io/job-template: {{ $name | quote }}
+    spec:
+      backoffLimit: {{ $root.Values.jobDefaults.backoffLimit }}
+      activeDeadlineSeconds: {{ $root.Values.jobDefaults.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ $root.Values.jobDefaults.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "coa.componentLabels" (dict "root" $root "name" (printf "job-%s" $name)) | nindent 12 }}
+            coa.io/job-template: {{ $name | quote }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ $jobSa }}
+          {{- include "coa.imagePullSecrets" $root | nindent 10 }}
+          securityContext:
+            {{- toYaml $spec.podSecurityContext | nindent 12 }}
+          containers:
+            {{- include "coa.container" $ctx | nindent 12 }}
+          volumes:
+            {{- include "coa.volumes" $ctx | nindent 12 }}
+          {{- with $spec.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $spec.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

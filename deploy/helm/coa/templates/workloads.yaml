@@ -1,0 +1,129 @@
+{{- $root := . -}}
+{{- $workloads := include "coa.workloads" . | fromYaml -}}
+{{- range $name, $spec := $workloads }}
+{{- $fullName := printf "%s-%s" (include "coa.fullname" $root) $name | trunc 63 | trimSuffix "-" }}
+{{- $ctx := dict "root" $root "name" $name "spec" $spec }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "coa.serviceAccountName" $ctx }}
+  labels:
+    {{- include "coa.componentLabels" $ctx | nindent 4 }}
+  {{- with $root.Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: {{ $root.Values.serviceAccount.automountToken }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "coa.componentLabels" $ctx | nindent 4 }}
+spec:
+  {{- if not $spec.hpa.enabled }}
+  replicas: {{ $spec.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "coa.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "coa.componentLabels" $ctx | nindent 8 }}
+      annotations:
+        {{- if $spec.coaEnv }}
+        checksum/config: {{ include (print $root.Template.BasePath "/config.yaml") $root | sha256sum }}
+        {{- end }}
+        {{- with $spec.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "coa.serviceAccountName" $ctx }}
+      {{- include "coa.imagePullSecrets" $root | nindent 6 }}
+      securityContext:
+        {{- toYaml $spec.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ $spec.terminationGracePeriodSeconds }}
+      containers:
+        {{- include "coa.container" $ctx | nindent 8 }}
+      volumes:
+        {{- include "coa.volumes" $ctx | nindent 8 }}
+      {{- with $spec.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $spec.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $spec.affinity }}
+      affinity:
+        {{- toYaml $spec.affinity | nindent 8 }}
+      {{- else }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "coa.selectorLabels" $ctx | nindent 14 }}
+      {{- end }}
+{{- if $spec.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "coa.componentLabels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "coa.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $spec.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- if $spec.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "coa.componentLabels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullName }}
+  minReplicas: {{ $spec.hpa.minReplicas }}
+  maxReplicas: {{ $spec.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $spec.hpa.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if $spec.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "coa.componentLabels" $ctx | nindent 4 }}
+spec:
+  minAvailable: {{ $spec.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "coa.selectorLabels" $ctx | nindent 6 }}
+{{- end }}
+{{- end }}

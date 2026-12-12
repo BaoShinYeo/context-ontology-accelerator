@@ -1,0 +1,576 @@
+# Default values for the COA application chart (on-prem profile).
+#
+# Endpoint defaults assume the coa-foundation chart is installed as release
+# "coa-foundation" in `foundation.namespace` (the release namespace when empty).
+# Every endpoint is a plain value, so point them anywhere.
+
+global:
+  # Registry prefix prepended to every COA image repository, e.g.
+  # "registry.example.internal/coa". Empty uses the bare repository name.
+  imageRegistry: ""
+  # Tag for every COA image that does not set its own. Empty = .Chart.AppVersion.
+  imageTag: ""
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  # Resource names follow the AWS profile's `{resourcePrefix}-{environment}-{name}`
+  # (infra/lib/context.ts prefixed()), minus the AWS account suffix.
+  resourcePrefix: coa
+  environment: dev
+  # Images for the chart's own hook/maintenance containers.
+  toolImages:
+    postgres: docker.io/library/postgres:17-alpine
+    curl: docker.io/curlimages/curl:8.17.0
+    awscli: docker.io/amazon/aws-cli:2.32.0
+    openbao: quay.io/openbao/openbao:2.4.4
+    temporalAdmin: docker.io/temporalio/admin-tools:1.29
+    busybox: docker.io/library/busybox:1.37
+
+foundation:
+  # Namespace the coa-foundation release runs in. Empty = this release's namespace.
+  namespace: ""
+
+# ---------------------------------------------------------------------------
+# Env contract injected into every COA service, worker and Job (see
+# templates/_env.tpl). Values are rendered with `tpl`, so they may reference
+# `.Release`, `.Values` and the chart's named templates.
+# ---------------------------------------------------------------------------
+env:
+  COA_PLATFORM: onprem
+  AWS_REGION: us-east-1
+  AWS_ENDPOINT_URL_S3: 'http://coa-foundation-seaweedfs-s3.{{ include "coa.fns" . }}.svc:8333'
+  # Host the browser uses for presigned URLs (uploads/downloads from the web app).
+  COA_S3_PUBLIC_ENDPOINT_URL: "http://s3.coa.localhost:8080"
+  COA_S3_ADDRESSING_STYLE: path
+  COA_OPENBAO_ADDR: 'http://coa-foundation-openbao.{{ include "coa.fns" . }}.svc:8200'
+  COA_OPENBAO_K8S_ROLE: coa
+  COA_OPENBAO_MOUNT: coa
+  COA_OPENSEARCH_AUTH: basic
+  COA_OPENSEARCH_USERNAME: admin
+  COA_OPENSEARCH_VERIFY_CERTS: "false"
+  COA_LLM_BASE_URL: 'http://coa-foundation-litellm.{{ include "coa.fns" . }}.svc:4000/v1'
+  COA_LLM_MODEL: coa-chat
+  COA_LLM_FAST_MODEL: coa-fast
+  COA_EMBED_MODEL: coa-embed
+  COA_EMBED_DIMENSIONS: "1024"
+  # llm (LiteLLM guardrail hooks) | off
+  COA_GUARDRAIL_MODE: llm
+  COA_SPARQL_QUERY_URL: 'http://coa-foundation-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/query'
+  COA_SPARQL_UPDATE_URL: 'http://coa-foundation-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/update'
+  COA_SPARQL_GSP_URL: 'http://coa-foundation-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/data'
+  COA_SPARQL_USERNAME: admin
+  COA_CYPHER_URI: 'bolt://coa-foundation-neo4j.{{ include "coa.fns" . }}.svc:7687'
+  COA_CYPHER_USERNAME: neo4j
+  COA_TRINO_HOST: 'coa-foundation-trino.{{ include "coa.fns" . }}.svc'
+  COA_TRINO_PORT: "8080"
+  COA_TRINO_USER: coa
+  COA_TRINO_HTTP_SCHEME: http
+  COA_OPA_URL: 'http://coa-foundation-opa.{{ include "coa.fns" . }}.svc:8181'
+  COA_TEMPORAL_ADDRESS: 'coa-foundation-temporal-frontend.{{ include "coa.fns" . }}.svc:7233'
+  COA_TEMPORAL_NAMESPACE: coa
+  COA_TEMPORAL_TASK_QUEUE: coa-main
+  COA_OPENMETADATA_URL: 'http://openmetadata.{{ include "coa.fns" . }}.svc:8585/api'
+  # Must equal the `iss` claim of the tokens Keycloak issues (its public URL).
+  COA_OIDC_ISSUER: "http://keycloak.coa.localhost:8080/realms/coa"
+  COA_OIDC_AUDIENCE: coa
+  COA_SERVE_URL: 'http://{{ include "coa.fullname" . }}-context-manager:8080'
+  COA_ONTOLOGY_ENGINE_URL: 'http://{{ include "coa.fullname" . }}-ontology-engine:8001'
+  COA_CONFIG_FILE: /etc/coa/config.json
+
+# Env vars read from the application Secret (see `secrets`). The Secret key is
+# the env var name. `optional: true` lets pods start without the key.
+secretEnv:
+  - name: COA_PG_DSN
+  - name: AWS_ACCESS_KEY_ID
+  - name: AWS_SECRET_ACCESS_KEY
+  - name: COA_AMQP_URL
+  - name: COA_OPENSEARCH_PASSWORD
+  - name: COA_LLM_API_KEY
+    optional: true
+  - name: COA_SPARQL_PASSWORD
+    optional: true
+  - name: COA_CYPHER_PASSWORD
+    optional: true
+  - name: COA_OPENMETADATA_TOKEN
+    optional: true
+
+# Non-secret settings mounted at COA_CONFIG_FILE as JSON. Keys mirror the
+# SCL_* settings (libs/common/src/coa_common/config.py) and the per-service
+# env vars the AWS stacks set (infra/lib/stacks/**). Values are rendered with
+# `tpl`. Add keys freely; the services ignore keys they do not read.
+config:
+  SCL_PROJECT_NAME: '{{ .Values.global.resourcePrefix }}'
+  SCL_ENVIRONMENT: '{{ .Values.global.environment }}'
+  SCL_LOG_LEVEL: INFO
+  SCL_S3_BUCKET_PREFIX: '{{ include "coa.prefix" . }}'
+  SCL_DYNAMODB_TABLE_PREFIX: '{{ include "coa.prefix" . }}'
+  SCL_OPENSEARCH_ENDPOINT: 'https://opensearch-cluster-master.{{ include "coa.fns" . }}.svc:9200'
+  SCL_SPARQL_ENDPOINT: '{{ .Values.env.COA_SPARQL_QUERY_URL }}'
+  SCL_AUTH_ENABLED: "true"
+  SCL_CEDAR_FAIL_OPEN_NO_ROLES: "false"
+  ENVIRONMENT: '{{ .Values.global.environment }}'
+  LOG_LEVEL: INFO
+  DEPENDENCY_LOG_LEVEL: INFO
+  RESOURCE_PREFIX: '{{ include "coa.prefix" . }}'
+  # Buckets (bootstrap.buckets creates them).
+  ONTOLOGY_BUCKET: '{{ include "coa.prefix" . }}-ontology-artifacts'
+  ONTOLOGY_ARTIFACTS_BUCKET: '{{ include "coa.prefix" . }}-ontology-artifacts'
+  ONTOLOGY_PREFIX: ontologies/
+  SOURCES_DATA_BUCKET: '{{ include "coa.prefix" . }}-sources-data'
+  OSI_BUCKET_NAME: '{{ include "coa.prefix" . }}-metric-osi'
+  QUERY_RESULTS_BUCKET: '{{ include "coa.prefix" . }}-athena-results'
+  QUERY_SPILL_BUCKET: '{{ include "coa.prefix" . }}-athena-spill'
+  # Vector index prefix shared by ontology-engine, serve and metric-service
+  # (ontology_vector_index_name: bare prefix = default namespace).
+  OSS_ENDPOINT: '{{ .Values.config.SCL_OPENSEARCH_ENDPOINT }}'
+  OSS_INDEX: '{{ include "coa.prefix" . }}-vector-store'
+  OSS_ONTOLOGY_INDEX: '{{ include "coa.prefix" . }}-vector-store'
+  OSS_INDEX_PREFIX: '{{ include "coa.prefix" . }}-vector-store'
+  OSS_DIMENSIONS: '{{ .Values.env.COA_EMBED_DIMENSIONS }}'
+  # Queues (bootstrap.rabbitmq creates them).
+  SCAN_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-db-scan-queue'
+  GRAPH_VERIFY_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-graph-verify-queue'
+  REVIEW_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-bulk-review-queue'
+  SOURCE_DELETE_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-delete-queue'
+  DOC_INGESTION_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-doc-ingestion-queue'
+  IMPORT_QUEUE_URL: '{{ include "coa.prefix" . }}-metric-import-queue'
+  # Identity
+  GROUP_CLAIM_NAME: groups
+  ALLOWED_ORIGIN: '{{ include "coa.webOrigin" . }}'
+  # Tunables (AWS-profile defaults)
+  GRAPH_URI_TEMPLATE: "https://ontology-workbench.local/{namespace}"
+  NDB_GRAPH_URI_BASE: "https://ontology-workbench.local"
+  MAX_FILE_SIZE_MB: "200"
+  MAX_TABLES_PER_SOURCE: "10000"
+  BULK_REVIEW_PARALLELISM: "10"
+  IMPORT_REDRIVE_DELAY_SECONDS: "60"
+  IMPORT_OFFSET_LEASE_SECONDS: "960"
+  ADMISSION_RETRY_DELAY_SECONDS: "60"
+  BUILD_BATCH_WRITE_SIZE: "5"
+  BUILD_NUM_WORKERS: "4"
+  EXTRACTION_NUM_WORKERS: "4"
+  WORKBENCH_BACKEND: opensearch_cypher
+  CATALOG_SOURCE: openmetadata
+  ALLOW_NO_GUARDRAIL: "false"
+
+# ---------------------------------------------------------------------------
+# Secrets: either reference an existing Secret, have the chart create one
+# (dev only), or sync it from OpenBao with the External Secrets Operator.
+# ---------------------------------------------------------------------------
+secrets:
+  # Name of the Secret holding the `secretEnv` keys. Empty = "<fullname>-app".
+  existingSecret: ""
+  # Dev only: render a Secret from `secrets.values`.
+  create: false
+  values: {}
+  externalSecrets:
+    enabled: false
+    refreshInterval: 1h
+    # Create a SecretStore pointing at OpenBao (ESO's vault provider).
+    createSecretStore: true
+    secretStoreRef:
+      kind: SecretStore
+      name: ""   # empty = "<fullname>-openbao"
+    openbao:
+      server: '{{ .Values.env.COA_OPENBAO_ADDR }}'
+      path: '{{ .Values.env.COA_OPENBAO_MOUNT }}'
+      version: v2
+      kubernetesAuthMountPath: kubernetes
+      role: '{{ .Values.env.COA_OPENBAO_K8S_ROLE }}'
+    # KV entry (under the mount) holding one property per secretEnv name, plus
+    # the bootstrap Job's OPENBAO_TOKEN / RABBITMQ_USERNAME / RABBITMQ_PASSWORD.
+    # Every property is synced, so optional ones may be absent. The OpenBao
+    # Kubernetes role must already exist on first install (see the docs).
+    remoteKey: app
+
+# ---------------------------------------------------------------------------
+# Workloads. Every entry is merged over `componentDefaults`.
+# ---------------------------------------------------------------------------
+componentDefaults:
+  enabled: true
+  replicas: 1
+  image:
+    repository: ""
+    tag: ""
+  command: []
+  args: []
+  # Receive the env contract + config file. Off for the web app.
+  coaEnv: true
+  # Container port; workers without one get no Service or HTTP probes.
+  port: null
+  # http | tcp | none
+  probe:
+    type: http
+    path: /health
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 6
+  # Routed from the Gateway/Ingress (opens the NetworkPolicy to the controller).
+  exposed: false
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: false
+    minAvailable: 1
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: { type: RuntimeDefault }
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: [ALL] }
+  env: {}
+  extraVolumes: []
+  extraVolumeMounts: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  terminationGracePeriodSeconds: 30
+
+components:
+  context-manager:
+    image: { repository: coa-context-manager }
+    command: [python, -m, coa_serve.main]
+    port: 8080
+    probe: { path: /ping }
+    exposed: true
+    replicas: 2
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { memory: 4Gi }
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+    env:
+      SCL_MCP_MODE: "false"
+  # Same image as context-manager; mcp-server has no image of its own.
+  mcp:
+    image: { repository: coa-context-manager }
+    command: [python, -m, coa_mcp]
+    port: 8000
+    probe: { type: tcp }
+    exposed: true
+    replicas: 2
+    resources:
+      requests: { cpu: 250m, memory: 1Gi }
+      limits: { memory: 2Gi }
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+    env:
+      SCL_MCP_MODE: "true"
+      SCL_MCP_HOST: 0.0.0.0
+  ontology-engine:
+    image: { repository: coa-ontology-engine }
+    command: [uvicorn, coa_ontology.main:app, --host, 0.0.0.0, --port, "8001"]
+    port: 8001
+    replicas: 2
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { memory: 4Gi }
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+  control-plane:
+    image: { repository: coa-control-plane }
+    command: [uvicorn, coa_control_plane.http_app:app, --host, 0.0.0.0, --port, "8080"]
+    port: 8080
+    exposed: true
+    replicas: 2
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+  sources:
+    image: { repository: coa-sources }
+    command: [uvicorn, coa_sources.http_app:app, --host, 0.0.0.0, --port, "8080"]
+    port: 8080
+    exposed: true
+    replicas: 2
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+  metric-service:
+    image: { repository: coa-metric-service }
+    command: [uvicorn, coa_metrics.http_app:app, --host, 0.0.0.0, --port, "8080"]
+    port: 8080
+    exposed: true
+    replicas: 2
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+  data-layer:
+    image: { repository: coa-data-layer }
+    command: [uvicorn, coa_data_layer.http_app:app, --host, 0.0.0.0, --port, "8080"]
+    port: 8080
+    exposed: true
+    replicas: 2
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+  worker:
+    image: { repository: coa-workflows }
+    command: [python, -m, coa_workflows.worker]
+    probe: { type: none }
+    replicas: 2
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 2Gi }
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+    # The worker launches the enrichment / preprocessing / KG-build Jobs.
+    createsJobs: true
+  cache-invalidation:
+    image: { repository: coa-workflows }
+    command: [python, -m, coa_workflows.cache_invalidation]
+    probe: { type: none }
+  web-app:
+    image: { repository: coa-web-app }
+    coaEnv: false
+    port: 8080
+    probe: { path: /healthz }
+    exposed: true
+    replicas: 2
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 256Mi }
+    pdb: { enabled: true }
+    securityContext:
+      readOnlyRootFilesystem: false
+    podSecurityContext:
+      runAsUser: 101
+      runAsGroup: 101
+      fsGroup: 101
+    # Rendered with `tpl` into runtime-config.json by the image entrypoint
+    # (keys mirror infra/lib/stacks/foundation/web-stack.ts buildRuntimeConfig).
+    env:
+      RUNTIME_REGION: '{{ .Values.env.AWS_REGION }}'
+      RUNTIME_STAGE: '{{ .Values.global.environment }}'
+      RUNTIME_AUTHORITY: '{{ .Values.env.COA_OIDC_ISSUER }}'
+      RUNTIME_CLIENT_ID: '{{ .Values.keycloak.realm.webClientId }}'
+      RUNTIME_GROUP_CLAIM: groups
+      RUNTIME_SCOPE: openid email profile
+      RUNTIME_API_ENDPOINT: '{{ include "coa.apiOrigin" . }}'
+      RUNTIME_SERVE_RUNTIME_ARN: '{{ include "coa.webOrigin" . }}/serve'
+      RUNTIME_MCP_RUNTIME_ARN: '{{ include "coa.webOrigin" . }}/mcp'
+      RUNTIME_VERSION: '{{ .Chart.AppVersion }}'
+      RUNTIME_EVALUATE_PANEL: "false"
+
+# One VKG (Ontop) Deployment per COA namespace: each instance serves exactly
+# one namespace (packages/vkg/entrypoint.sh).
+vkg:
+  enabled: true
+  namespaces: [default]
+  spec:
+    image: { repository: coa-vkg }
+    port: 8080
+    probe: { path: /health, initialDelaySeconds: 60, failureThreshold: 20 }
+    resources:
+      requests: { cpu: 500m, memory: 2Gi }
+      limits: { memory: 4Gi }
+    env:
+      ONTOLOGY_BUCKET: '{{ include "coa.prefix" . }}-ontology-artifacts'
+      ONTOLOGY_PREFIX: ontologies/
+      ONTOP_JAVA_ARGS: "-Xmx2g"
+    extraVolumes:
+      - name: ontology
+        emptyDir: {}
+    extraVolumeMounts:
+      - name: ontology
+        mountPath: /app/ontology
+
+# One consumer Deployment per queue group. Queue names are suffixes of
+# `{resourcePrefix}-{environment}-` and must exist in bootstrap.rabbitmq.queues.
+consumers:
+  defaults:
+    image: { repository: coa-workflows }
+    command: [python, -m, coa_workflows.consumer]
+    probe: { type: none }
+    hpa: { enabled: true, minReplicas: 1, maxReplicas: 8 }
+  groups:
+    - name: sources-db
+      queues: [sources-db-scan-queue, sources-bulk-review-queue, sources-graph-verify-queue]
+    - name: sources-docs
+      queues: [sources-doc-ingestion-queue, sources-delete-queue]
+    - name: metrics
+      queues: [metric-import-queue]
+
+# ---------------------------------------------------------------------------
+# Batch Jobs the worker launches from template ConfigMaps
+# (`<fullname>-job-<name>`, key `job.yaml`).
+# ---------------------------------------------------------------------------
+jobTemplates:
+  enrichment:
+    image: { repository: coa-enrichment }
+    command: [python, -m, coa_sources.database.pipeline.enrichment_handler]
+    resources:
+      requests: { cpu: "1", memory: 2Gi }
+      limits: { memory: 4Gi }
+  doc-preprocessing:
+    image: { repository: coa-doc-preprocessing }
+    command: [python, -m, coa_sources.documents.preprocessing.handler]
+    resources:
+      requests: { cpu: "2", memory: 4Gi }
+      limits: { memory: 8Gi }
+  kg-build:
+    image: { repository: coa-kg-build }
+    command: [python, -m, coa_sources.documents.kg_build.graph_build]
+    resources:
+      requests: { cpu: "2", memory: 4Gi }
+      limits: { memory: 8Gi }
+jobDefaults:
+  backoffLimit: 2
+  activeDeadlineSeconds: 21600
+  ttlSecondsAfterFinished: 3600
+
+# ---------------------------------------------------------------------------
+# Database maintenance
+# ---------------------------------------------------------------------------
+migrations:
+  enabled: true
+  # SQL files: files/generated/sql/*.sql (synced from deploy/sql by
+  # scripts/onprem/sync-chart-files.sh). Set to use your own ConfigMap instead.
+  existingConfigMap: ""
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+
+ttlReaper:
+  enabled: true
+  schedule: "*/5 * * * *"
+  sql: "SELECT coa_reap_expired();"
+
+# ---------------------------------------------------------------------------
+# Routing: Gateway API HTTPRoutes (default) or Ingress.
+# ---------------------------------------------------------------------------
+routing:
+  # gateway | ingress | none
+  mode: gateway
+  scheme: http
+  # Port appended to public URLs (empty for 80/443).
+  publicPort: "8080"
+  host: coa.localhost
+  apiHost: api.coa.localhost
+  gateway:
+    parentRefs:
+      - name: coa-gateway
+        namespace: '{{ include "coa.fns" . }}'
+        sectionName: ""
+  ingress:
+    className: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/use-regex: "true"
+      nginx.ingress.kubernetes.io/proxy-body-size: 200m
+    tls: []
+  # Host `routing.host`: path-prefix routes to components.
+  staticRoutes:
+    - { path: /mcp, component: mcp }
+    - { path: /serve, component: context-manager }
+    - { path: /, component: web-app }
+  # Host `routing.apiHost`: API routes ({path, method, service}). Read from
+  # files/generated/routes.json (synced from deploy/generated/routes.json)
+  # and appended to this list.
+  routes: []
+  # routes.json `service` -> component name.
+  serviceAliases:
+    control-plane: control-plane
+    sources: sources
+    metric-service: metric-service
+    metrics: metric-service
+    data-layer: data-layer
+    serve: context-manager
+
+networkPolicy:
+  enabled: true
+  # Namespaces whose pods may reach `exposed` components (gateway / ingress controller).
+  ingressControllerNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: '{{ include "coa.fns" . }}'
+  ingressControllerPodSelector: {}
+  # Allow Prometheus to scrape every COA pod.
+  monitoringNamespaceSelector: {}
+  egress:
+    # When true, egress is limited to DNS, this namespace, the foundation
+    # namespace, the Kubernetes API and `extraCidrs`.
+    restrict: false
+    extraCidrs: []
+
+serviceAccount:
+  annotations: {}
+  automountToken: true
+
+# ---------------------------------------------------------------------------
+# Keycloak realm import (mount the ConfigMap into Keycloak's
+# /opt/keycloak/data/import and start it with --import-realm).
+# Roles/groups mirror infra/lib/stacks/foundation/idp-authentication-stack.ts.
+# ---------------------------------------------------------------------------
+keycloak:
+  realmImport:
+    enabled: true
+  realm:
+    name: coa
+    webClientId: coa
+    mcpClientId: coa-mcp
+    # Extra web redirect URIs; the web origin is always included.
+    redirectUris: []
+    mcpRedirectUris: ["http://localhost:9876/oauth/callback"]
+    groupClaim: groups
+    roles:
+      - name: platform-admin
+        description: Full access to all actions on all resources
+      - name: platform-viewer
+        description: Read-only access across namespaces
+    # IdP group -> COA roles (the AWS profile's claimsMappings; Admin is the default admin group).
+    claimsMappings:
+      - groupValue: Admin
+        mappedRoles: [platform-admin]
+      - groupValue: Viewer
+        mappedRoles: [platform-viewer]
+    # Dev only: seed a user in the Admin group.
+    initialAdmin:
+      enabled: false
+      username: admin@coa.local
+      password: ""
+
+# ---------------------------------------------------------------------------
+# Bootstrap (post-install/post-upgrade hook): buckets, OpenSearch indices,
+# OpenBao mount/policy/role, Temporal namespace, RabbitMQ queues + DLQs.
+# ---------------------------------------------------------------------------
+bootstrap:
+  enabled: true
+  backoffLimit: 6
+  activeDeadlineSeconds: 1200
+  buckets:
+    enabled: true
+    # Suffixes of `{resourcePrefix}-{environment}-` (storage-stack.ts, sources-stack.ts, metric-service-stack.ts).
+    names: [ontology-artifacts, athena-results, athena-spill, sources-data, metric-osi]
+  opensearch:
+    enabled: true
+    url: '{{ .Values.config.SCL_OPENSEARCH_ENDPOINT }}'
+    # Index names / template pattern derive from config.OSS_INDEX_PREFIX.
+    shards: 1
+    replicas: 1
+  openbao:
+    enabled: true
+    policyName: coa
+    tokenTtl: 1h
+  temporal:
+    enabled: true
+    retention: 72h
+  rabbitmq:
+    enabled: true
+    managementUrl: 'http://coa-rabbitmq.{{ include "coa.fns" . }}.svc:15672'
+    vhost: /
+    # Quorum queues; `deliveryLimit` mirrors the SQS maxReceiveCount, after
+    # which RabbitMQ dead-letters to `dlq`.
+    queues:
+      - { name: sources-db-scan-queue, dlq: sources-db-scan-dlq, deliveryLimit: 3 }
+      - { name: sources-graph-verify-queue, dlq: sources-graph-verify-dlq, deliveryLimit: 5 }
+      - { name: sources-bulk-review-queue, dlq: sources-bulk-review-dlq, deliveryLimit: 3 }
+      - { name: sources-delete-queue, dlq: sources-delete-dlq, deliveryLimit: 3 }
+      - { name: sources-doc-ingestion-queue, dlq: sources-doc-ingestion-dlq, deliveryLimit: 10 }
+      - { name: metric-import-queue, dlq: metric-import-dlq, deliveryLimit: 5 }
+      - { name: cache-invalidation-dlq }
+      - { name: sources-reaper-failures }
+      - { name: sources-doc-run-cleanup-reaper-dlq }

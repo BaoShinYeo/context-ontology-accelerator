@@ -1,0 +1,50 @@
+{{- if .Values.ttlReaper.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "coa.fullname" . }}-ttl-reaper
+  labels:
+    {{- include "coa.componentLabels" (dict "root" . "name" "ttl-reaper") | nindent 4 }}
+spec:
+  schedule: {{ .Values.ttlReaper.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            {{- include "coa.componentLabels" (dict "root" . "name" "ttl-reaper") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          {{- include "coa.imagePullSecrets" . | nindent 10 }}
+          securityContext:
+            {{- include "coa.toolPodSecurityContext" . | nindent 12 }}
+          containers:
+            - name: reap
+              image: {{ .Values.global.toolImages.postgres }}
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                {{- include "coa.toolSecurityContext" . | nindent 16 }}
+              env:
+                - name: COA_PG_DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "coa.secretName" . }}
+                      key: COA_PG_DSN
+                - name: REAP_SQL
+                  value: {{ .Values.ttlReaper.sql | quote }}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  DSN=$(printf '%s' "$COA_PG_DSN" | sed -E 's#^postgres(ql)?\+[a-z0-9_]+://#postgresql://#')
+                  psql "$DSN" -v ON_ERROR_STOP=1 -c "$REAP_SQL"
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { memory: 128Mi }
+{{- end }}

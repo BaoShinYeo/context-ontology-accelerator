@@ -1,0 +1,63 @@
+# Local k3d dev profile (scripts/onprem/dev-up.sh). Images are imported into
+# the cluster, credentials are throwaway, everything runs single-replica.
+
+global:
+  imageTag: dev
+  imagePullPolicy: Never
+
+componentDefaults:
+  replicas: 1
+  hpa: { enabled: false }
+  pdb: { enabled: false }
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 2Gi }
+
+components:
+  context-manager: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1, resources: { requests: { cpu: 100m, memory: 512Mi } } }
+  mcp: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1, resources: { requests: { cpu: 50m, memory: 256Mi } } }
+  ontology-engine: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1, resources: { requests: { cpu: 100m, memory: 512Mi } } }
+  control-plane: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1 }
+  sources: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1 }
+  metric-service: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1 }
+  data-layer: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1 }
+  worker: { hpa: { enabled: false }, pdb: { enabled: false }, replicas: 1 }
+  web-app: { pdb: { enabled: false }, replicas: 1 }
+
+vkg:
+  spec:
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+    env:
+      ONTOP_JAVA_ARGS: "-Xmx768m"
+
+consumers:
+  defaults:
+    hpa: { enabled: false }
+
+secrets:
+  create: true
+  # Matches the coa-foundation dev values (see its values-dev.yaml).
+  values:
+    COA_PG_DSN: 'postgresql://coa:coa-dev-password@coa-pg-rw.{{ include "coa.fns" . }}.svc:5432/coa'
+    AWS_ACCESS_KEY_ID: coa-dev
+    AWS_SECRET_ACCESS_KEY: coa-dev-secret
+    COA_AMQP_URL: 'amqp://coa:coa-dev-password@coa-rabbitmq.{{ include "coa.fns" . }}.svc:5672/'
+    COA_OPENSEARCH_PASSWORD: "CoaDev-Passw0rd!"
+    COA_LLM_API_KEY: sk-coa-dev
+    COA_SPARQL_PASSWORD: coa-dev-password
+    COA_CYPHER_PASSWORD: coa-dev-password
+    OPENBAO_TOKEN: root
+
+keycloak:
+  realm:
+    initialAdmin:
+      enabled: true
+      password: coa-dev-password
+
+networkPolicy:
+  # k3s enforces NetworkPolicy; keep it on so dev matches prod.
+  enabled: true
+
+routing:
+  mode: gateway
