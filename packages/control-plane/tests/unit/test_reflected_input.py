@@ -101,7 +101,7 @@ def test_delete_grant_outside_namespace_does_not_echo_grant_id() -> None:
     assert other not in resp["body"]
 
 
-@patch("coa_control_plane.grants.delete_platform_grant_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.delete_platform_grant_handler.build_dao")
 def test_delete_platform_grant_not_found_does_not_echo_grant_id(mock_dao: MagicMock) -> None:
     mock_dao.return_value.get.return_value = None
     gid = encode_grant_id("Platform::GLOBAL#User::x", "ROLE#r")
@@ -117,7 +117,7 @@ def test_unknown_route_does_not_echo_route(router: Any) -> None:
     assert "probe" not in resp["body"]
 
 
-@patch("coa_control_plane.roles.namespace_roles_handler.DynamoDBDAO")
+@patch("coa_control_plane.roles.namespace_roles_handler.build_dao")
 def test_get_role_not_found_does_not_echo_role_id(mock_dao: MagicMock) -> None:
     mock_dao.return_value.get.return_value = None
     resp = namespace_roles_handler.handler(_event("GET", {"namespaceId": _NS_ID, "roleId": "zzprobezz"}), None)

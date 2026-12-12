@@ -15,17 +15,18 @@ import os
 import structlog
 from botocore.exceptions import ClientError
 from coa_common import resolve_region
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 
 logger = structlog.get_logger(__name__)
 
 _NAMESPACES_TABLE: str = os.environ.get("NAMESPACES_TABLE", "")
 _AWS_REGION: str = resolve_region()
 
-_ns_dao: DynamoDBDAO | None = None
+_ns_dao: DatastoreDAO | None = None
 
 
-def _get_ns_dao() -> DynamoDBDAO | None:
+def _get_ns_dao() -> DatastoreDAO | None:
     """Lazy-construct the namespaces DDB DAO on first use.
 
     Returns ``None`` (rather than raising) when ``NAMESPACES_TABLE`` is not set.
@@ -35,7 +36,7 @@ def _get_ns_dao() -> DynamoDBDAO | None:
         table_name = os.environ.get("NAMESPACES_TABLE", _NAMESPACES_TABLE)
         if not table_name:
             return None
-        _ns_dao = DynamoDBDAO(table_name, region=_AWS_REGION)
+        _ns_dao = build_dao(table_name, region=_AWS_REGION)
     return _ns_dao
 
 

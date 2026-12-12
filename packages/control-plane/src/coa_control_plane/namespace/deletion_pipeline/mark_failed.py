@@ -17,17 +17,18 @@ import os
 from typing import Any
 
 import structlog
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 
 logger = structlog.get_logger(__name__)
 
-_ns_dao: DynamoDBDAO | None = None
+_ns_dao: DatastoreDAO | None = None
 
 
-def _get_ns_dao() -> DynamoDBDAO:
+def _get_ns_dao() -> DatastoreDAO:
     global _ns_dao  # noqa: PLW0603
     if _ns_dao is None:
-        _ns_dao = DynamoDBDAO(os.environ["NAMESPACES_TABLE"], region=os.environ["AWS_REGION"])
+        _ns_dao = build_dao(os.environ["NAMESPACES_TABLE"], region=os.environ["AWS_REGION"])
     return _ns_dao
 
 

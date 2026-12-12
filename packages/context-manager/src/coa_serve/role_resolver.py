@@ -18,7 +18,7 @@ from typing import Any
 
 import structlog
 from coa_common import build_principal_keys, resolve_region, sync_boto_config
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao.factory import build_dao
 from coa_common.data_restrictions import (
     UnreadableGrantError,
     namespace_restrictions,
@@ -137,7 +137,7 @@ def resolve_profile(
     # Authorization is on the synchronous serve invoke() request path. Opt into
     # the fail-fast profile instead of inheriting the DAO's background
     # 30-second/three-attempt default (matches the Cedar policy loader's #1092 fix).
-    dao = DynamoDBDAO(table, region=_AWS_REGION, config=sync_boto_config())
+    dao = build_dao(table, region=_AWS_REGION, config=sync_boto_config())
 
     principal_keys = build_principal_keys(user_id=user_id, email=email, groups=groups)
 

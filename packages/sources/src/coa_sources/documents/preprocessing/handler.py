@@ -58,7 +58,8 @@ from coa_common.constants import (
     validate_id,
     validate_s3_prefix,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.s3 import (
     get_bucket_tags,
     get_object_metadata_and_tags,
@@ -721,7 +722,9 @@ def _is_run_id(value: str) -> bool:
         return False
 
 
-def _write_for_run(ddb: DynamoDBDAO, key: dict[str, str], fields: dict[str, Any], run_id: str, generation: int) -> bool:
+def _write_for_run(
+    ddb: DatastoreDAO, key: dict[str, str], fields: dict[str, Any], run_id: str, generation: int
+) -> bool:
     """Write the source item only while it still belongs to this task's run.
 
     Returns False when the run fence rejects the write (the run was superseded,
@@ -781,7 +784,7 @@ def main() -> None:
     if role_arn:
         event["role_arn"] = role_arn
 
-    ddb = DynamoDBDAO(_DOC_SOURCES_TABLE, region=_AWS_REGION)
+    ddb = build_dao(_DOC_SOURCES_TABLE, region=_AWS_REGION)
     ddb_key = {"PK": f"NS#{namespace_id}", "SK": f"SRC#{doc_source_id}"}
 
     try:

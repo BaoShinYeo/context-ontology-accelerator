@@ -15,7 +15,8 @@ from typing import Any
 
 import structlog
 from coa_common.constants import validate_id, validate_namespace_id
-from coa_common.dao import DynamoDBDAO, QueryParams
+from coa_common.dao import DatastoreDAO, QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.logging import setup_logging
 from coa_common.response import api_response
 from coa_control_plane_server.models.role_detail import RoleDetail
@@ -62,7 +63,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
             logger.error("missing_env_vars", region=bool(region), roles_table=bool(roles_table))
             return api_response(500, {"message": "Internal server error"})
 
-        roles_dao = DynamoDBDAO(roles_table, region=region)
+        roles_dao = build_dao(roles_table, region=region)
 
         if role_id:
             return _get_role(roles_dao, namespace_id, role_id)
@@ -72,7 +73,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
         return api_response(500, {"message": "Internal server error"})
 
 
-def _list_roles(roles_dao: DynamoDBDAO, namespace_id: str) -> dict[str, Any]:
+def _list_roles(roles_dao: DatastoreDAO, namespace_id: str) -> dict[str, Any]:
     """List all roles (built-in + custom) for a namespace."""
     result = roles_dao.query(
         QueryParams(
@@ -85,7 +86,7 @@ def _list_roles(roles_dao: DynamoDBDAO, namespace_id: str) -> dict[str, Any]:
     return api_response(200, {"roles": [r.model_dump(by_alias=True, exclude_none=True) for r in roles]})
 
 
-def _get_role(roles_dao: DynamoDBDAO, namespace_id: str, role_id: str) -> dict[str, Any]:
+def _get_role(roles_dao: DatastoreDAO, namespace_id: str, role_id: str) -> dict[str, Any]:
     """Get a single role's detail."""
     item = roles_dao.get({"PK": f"NS#{namespace_id}", "SK": f"{_ROLE_SK_PREFIX}{role_id}"})
 

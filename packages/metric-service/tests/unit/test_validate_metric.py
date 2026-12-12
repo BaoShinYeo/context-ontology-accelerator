@@ -118,7 +118,7 @@ class TestSuccess:
                 "parameters": [{"name": "genre", "type": "ENTITY"}],
             }
         with (
-            patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls,
+            patch("coa_metrics.source_status.build_dao") as dao_cls,
             patch("coa_metrics.api.validate_metric.check_source_table_exists") as table_check,
             patch.multiple(
                 "coa_metrics.api.validate_metric",

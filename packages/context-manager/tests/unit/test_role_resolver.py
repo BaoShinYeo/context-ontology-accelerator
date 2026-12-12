@@ -66,7 +66,7 @@ class TestResolveProfileDaoConfig:
         dao_cls = MagicMock(return_value=_mock_dao({}))
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", dao_cls),
+            patch.object(role_resolver, "build_dao", dao_cls),
         ):
             resolve_profile("alice@x.com", [], namespace=_NS)
 
@@ -80,7 +80,7 @@ def test_the_grant_table_is_read_when_resolving_as_the_metric_api_reads_it(monke
     """One reader of RRM_TABLE_NAME, at call time: a table configured after import is the table read."""
     dao_cls = MagicMock(return_value=_mock_dao({}))
     monkeypatch.setenv("RRM_TABLE_NAME", "rrm-configured-later")
-    with patch.object(role_resolver, "DynamoDBDAO", dao_cls):
+    with patch.object(role_resolver, "build_dao", dao_cls):
         resolve_profile("alice@x.com", [], namespace=_NS)
     assert dao_cls.call_args.args[0] == "rrm-configured-later"
     monkeypatch.setenv("RRM_TABLE_NAME", "")
@@ -106,7 +106,7 @@ class TestResolveProfileRoles:
         }
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("alice@x.com", ["Admin"], namespace=_NS)
 
@@ -124,7 +124,7 @@ class TestResolveProfileRoles:
         dao.query_all.side_effect = RuntimeError("ddb down")
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+            patch.object(role_resolver, "build_dao", return_value=dao),
             pytest.raises(RuntimeError, match="ddb down"),
         ):
             resolve_profile("bob@x.com", [], namespace=_NS)
@@ -133,7 +133,7 @@ class TestResolveProfileRoles:
         items = {"User::alice@x.com": [{"role": "platform-admin", "resourceId": "GLOBAL"}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("alice@x.com", [], namespace="")
         assert resolved.global_roles == ["platform-admin"]
@@ -144,7 +144,7 @@ class TestResolveProfileRoles:
         dao = _mock_dao({})
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+            patch.object(role_resolver, "build_dao", return_value=dao),
         ):
             resolve_profile("foo+123@x.com", ["group/eng"], namespace=_NS)
 
@@ -161,7 +161,7 @@ class TestResolveProfileRoles:
         dao = _mock_dao({"User::u": [{"role": "data-analyst", "resourceId": _NS}]})
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+            patch.object(role_resolver, "build_dao", return_value=dao),
         ):
             resolve_profile("u", [], namespace=_NS)
 
@@ -184,7 +184,7 @@ class TestResolveProfileEmailFallback:
         }
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("uuid-1234", [], namespace=_NS, email="alice@x.com")
 
@@ -212,7 +212,7 @@ class TestResolveProfileEmailFallback:
         items = {value_0: [{"role": role, "resourceId": _NS}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("uuid-1234", [], namespace=_NS, email=email)
 
@@ -225,7 +225,7 @@ class TestResolveProfileEmailFallback:
         items = {"User::alice@x.com": [{"role": "namespace-owner", "resourceId": _NS}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("alice@x.com", [], namespace=_NS, email="alice@x.com")
 
@@ -238,7 +238,7 @@ class TestResolveProfileEmailFallback:
         items = {"User::": [{"role": "platform-admin", "resourceId": "GLOBAL"}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("uuid-1234", [], namespace=_NS, email="")
 
@@ -251,7 +251,7 @@ class TestResolveProfileEmailFallback:
         """
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao({})),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao({})),
         ):
             resolved = resolve_profile("uuid-1234", [], namespace=_NS, email="nobody@x.com")
 
@@ -263,7 +263,7 @@ class TestResolveProfileEmailFallback:
         items = {"User::alice@x.com": [{"role": "namespace-owner", "resourceId": "other-ns"}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("uuid-1234", [], namespace=_NS, email="alice@x.com")
 
@@ -278,7 +278,7 @@ class TestMergeDataRestrictions:
     def _resolve(self, items):
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao({"User::u": items})),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao({"User::u": items})),
         ):
             return resolve_profile("u", [], namespace=_NS)
 
@@ -419,7 +419,7 @@ class TestRestrictionsAccumulate:
     def _resolve(items):
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao({"User::bob@x.com": items})),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao({"User::bob@x.com": items})),
         ):
             return role_resolver.resolve_profile("bob@x.com", [], namespace="ns-a")
 
@@ -465,7 +465,7 @@ class TestRestrictionsAccumulate:
     def test_other_namespaces_are_unaffected(self):
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao({"User::bob@x.com": [self.DENY_SSN]})),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao({"User::bob@x.com": [self.DENY_SSN]})),
         ):
             resolved = role_resolver.resolve_profile("bob@x.com", [], namespace="ns-OTHER")
 
@@ -495,7 +495,7 @@ class TestResolveProfileUnreadableGrant:
         items = {"User::alice@x.com": [{"role": "namespace-viewer", "resourceId": _NS, **grant}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
             pytest.raises(ServeError) as refused,
         ):
             resolve_profile("alice@x.com", [], namespace=_NS)
@@ -506,7 +506,7 @@ class TestResolveProfileUnreadableGrant:
         items = {"User::alice@x.com": [{"role": "namespace-viewer", "resourceId": _NS, **grant}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             resolved = resolve_profile("alice@x.com", [], namespace=_NS)
         assert (resolved.allowed_metrics, resolved.table_allowlist) == (["revenue"], ["orders"])
@@ -515,6 +515,6 @@ class TestResolveProfileUnreadableGrant:
         items = {"User::alice@x.com": [{"role": "namespace-viewer", "resourceId": "other", "allowedMetrics": {"x"}}]}
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=_mock_dao(items)),
+            patch.object(role_resolver, "build_dao", return_value=_mock_dao(items)),
         ):
             assert resolve_profile("alice@x.com", [], namespace=_NS).allowed_metrics is None

@@ -267,16 +267,16 @@ _dao = None
 
 
 def _get_dao():
-    """Shared DynamoDBDAO (lib/common) over the same table.
+    """Shared DatastoreDAO (lib/common) over the same table.
 
     Used by the async ingest-job helpers so they get the DAO's reserved-word
     aliasing + condition handling for free instead of hand-rolling it.
     """
     global _dao
     if _dao is None:
-        from coa_common import DynamoDBDAO
+        from coa_common.dao.factory import build_dao
 
-        _dao = DynamoDBDAO(TABLE_NAME, region=REGION)
+        _dao = build_dao(TABLE_NAME, region=REGION)
     return _dao
 
 

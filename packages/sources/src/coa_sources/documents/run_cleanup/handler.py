@@ -54,7 +54,8 @@ from coa_common.constants import (
     validate_namespace_id,
     validate_source_id,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.logging import setup_logging
 from coa_common.metrics import emit_metric
 
@@ -93,13 +94,13 @@ _CLEANUP_FENCE_NAMES = {
     "#attempt": "stopCleanupAttempt",
 }
 
-_dao: DynamoDBDAO | None = None
+_dao: DatastoreDAO | None = None
 
 
-def _get_dao() -> DynamoDBDAO:
+def _get_dao() -> DatastoreDAO:
     global _dao
     if _dao is None:
-        _dao = DynamoDBDAO(_SOURCES_TABLE, region=_AWS_REGION)
+        _dao = build_dao(_SOURCES_TABLE, region=_AWS_REGION)
     return _dao
 
 

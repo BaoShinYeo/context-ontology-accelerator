@@ -41,8 +41,9 @@ from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
 from coa_common.aws_config import THROTTLE_ERROR_CODES, sync_boto_config
 from coa_common.constants import GRAPH_BACKED_SUB_TYPES
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
 from coa_common.dao.base import QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.logging import setup_logging
 from coa_common.neptune_endpoints import (
     GRAPH_CLUSTER_APPROVAL_TOKEN_ATTR,
@@ -75,21 +76,21 @@ PLATFORM_NEPTUNE_CLUSTER_ID = os.environ.get("PLATFORM_NEPTUNE_CLUSTER_ID", "")
 _ERROR_MESSAGE_MAX = 1000
 _LOG_MESSAGE_MAX = 200
 
-_dao: DynamoDBDAO | None = None
-_scan_dao: DynamoDBDAO | None = None
+_dao: DatastoreDAO | None = None
+_scan_dao: DatastoreDAO | None = None
 
 
-def _get_dao() -> DynamoDBDAO:
+def _get_dao() -> DatastoreDAO:
     global _dao
     if _dao is None:
-        _dao = DynamoDBDAO(SOURCES_TABLE, region=AWS_REGION)
+        _dao = build_dao(SOURCES_TABLE, region=AWS_REGION)
     return _dao
 
 
-def _get_scan_dao() -> DynamoDBDAO | None:
+def _get_scan_dao() -> DatastoreDAO | None:
     global _scan_dao
     if _scan_dao is None and SOURCE_SCAN_JOBS_TABLE:
-        _scan_dao = DynamoDBDAO(SOURCE_SCAN_JOBS_TABLE, region=AWS_REGION)
+        _scan_dao = build_dao(SOURCE_SCAN_JOBS_TABLE, region=AWS_REGION)
     return _scan_dao
 
 
@@ -557,7 +558,7 @@ def _uses_claim_while_failed(source: dict[str, Any]) -> bool:
     return source.get(_EVER_APPROVED_ATTR) is True or source.get("queryable") is True
 
 
-def _other_source_uses_claim(dao: DynamoDBDAO, namespace_id: str, source_sk: str, claim_pk: str) -> bool:
+def _other_source_uses_claim(dao: DatastoreDAO, namespace_id: str, source_sk: str, claim_pk: str) -> bool:
     """Whether another source of the namespace notes the claim and uses it; a listing cut short keeps it."""
     start: dict[str, Any] | None = None
     for _ in range(_MAX_SOURCE_PAGES):

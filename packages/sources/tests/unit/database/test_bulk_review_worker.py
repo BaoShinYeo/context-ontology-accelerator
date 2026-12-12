@@ -177,7 +177,7 @@ def _mock_smus_with_assets(tables: list[Table]) -> MagicMock:
 
 @pytest.mark.unit
 class TestProcessBulkReview:
-    _DAO_PATCH = "coa_sources.database.bulk_review.worker.DynamoDBDAO"
+    _DAO_PATCH = "coa_sources.database.bulk_review.worker.build_dao"
 
     def _msg(self, decision: str) -> worker.BulkReviewMessage:
         return worker.BulkReviewMessage(
@@ -526,7 +526,7 @@ def _make_paginated_client(tables: list[Table]) -> MagicMock:
 
 @pytest.mark.unit
 class TestBulkReviewPaging:
-    _DAO_PATCH = "coa_sources.database.bulk_review.worker.DynamoDBDAO"
+    _DAO_PATCH = "coa_sources.database.bulk_review.worker.build_dao"
 
     def _msg(self, decision: str = "APPROVED") -> worker.BulkReviewMessage:
         return worker.BulkReviewMessage(
@@ -708,7 +708,7 @@ class TestRejectedKeyColumnGate:
     that caused it.
     """
 
-    _DAO_PATCH = "coa_sources.database.bulk_review.worker.DynamoDBDAO"
+    _DAO_PATCH = "coa_sources.database.bulk_review.worker.build_dao"
 
     @staticmethod
     def _table_with_keys(
@@ -878,7 +878,7 @@ def _written(recording_call: _RecordingCall, idx: int = -1) -> Table:
 
 @pytest.mark.unit
 class TestRescanReview:
-    _DAO_PATCH = "coa_sources.database.bulk_review.worker.DynamoDBDAO"
+    _DAO_PATCH = "coa_sources.database.bulk_review.worker.build_dao"
 
     def test_rescan_reject_restores_modified_deletes_added_and_returns_approved(self):
         from coa_common.datazone_forms import serialize_form
@@ -1269,7 +1269,7 @@ class TestReviewScanJobWrite:
     ``put`` on these paths, so ``mock_dao.put`` isolates it.
     """
 
-    _DAO_PATCH = "coa_sources.database.bulk_review.worker.DynamoDBDAO"
+    _DAO_PATCH = "coa_sources.database.bulk_review.worker.build_dao"
     _SCAN_JOBS_TABLE = "test-scan-jobs"
 
     def _run(

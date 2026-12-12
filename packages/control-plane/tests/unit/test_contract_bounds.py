@@ -218,7 +218,7 @@ _LONG = _SENTINEL + "x" * 2000
         {"columnDenylist": {"orders": [_LONG]}},
     ],
 )
-@patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_handler.build_dao")
 def test_create_grant_rejects_out_of_contract_member(mock_dao: MagicMock, overrides: dict[str, Any]) -> None:
     resp = create_grant(_create_event(_valid_body(**overrides)), None)
     assert resp["statusCode"] == 400, resp["body"]
@@ -226,7 +226,7 @@ def test_create_grant_rejects_out_of_contract_member(mock_dao: MagicMock, overri
     mock_dao.return_value.put.assert_not_called()
 
 
-@patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_handler.build_dao")
 def test_create_grant_accepts_boundary_values(mock_dao: MagicMock) -> None:
     mock_dao.return_value.get.return_value = {"PK": f"NS#{_NS_ID}", "SK": "ROLE#r"}
     body = _valid_body(
@@ -239,7 +239,7 @@ def test_create_grant_accepts_boundary_values(mock_dao: MagicMock) -> None:
     assert resp["statusCode"] == 201, resp["body"]
 
 
-@patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_handler.build_dao")
 def test_create_grant_unknown_role_does_not_echo_role(mock_dao: MagicMock) -> None:
     mock_dao.return_value.get.return_value = None
     resp = create_grant(_create_event(_valid_body(role=_SENTINEL)), None)
@@ -258,7 +258,7 @@ def test_create_grant_non_object_body_returns_400() -> None:
 
 
 @pytest.mark.parametrize("overrides", [{"principalType": _SENTINEL}, {"role": _SENTINEL * 10}, {"role": 1}])
-@patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
 def test_create_platform_grant_rejects_out_of_contract_member(mock_dao: MagicMock, overrides: dict) -> None:
     resp = create_platform_grant(_create_event(_valid_body(**overrides), namespace_id=None), None)
     assert resp["statusCode"] == 400
@@ -266,7 +266,7 @@ def test_create_platform_grant_rejects_out_of_contract_member(mock_dao: MagicMoc
     mock_dao.return_value.put.assert_not_called()
 
 
-@patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
 def test_create_platform_grant_unknown_role_does_not_echo_role(mock_dao: MagicMock) -> None:
     mock_dao.return_value.get.return_value = None
     resp = create_platform_grant(_create_event(_valid_body(role=_SENTINEL), namespace_id=None), None)
@@ -294,7 +294,7 @@ def _list_event(query: dict[str, str], *, namespace_id: str | None = _NS_ID) -> 
 @pytest.mark.parametrize("platform", [False, True])
 def test_grant_list_rejects_out_of_contract_query(query: dict[str, str], platform: bool) -> None:
     target = "list_platform_grants_handler" if platform else "list_handler"
-    with patch(f"coa_control_plane.grants.{target}.DynamoDBDAO") as mock_dao:
+    with patch(f"coa_control_plane.grants.{target}.build_dao") as mock_dao:
         fn = list_platform_grants if platform else list_grants
         resp = fn(_list_event(query, namespace_id=None if platform else _NS_ID), None)
     assert resp["statusCode"] == 400

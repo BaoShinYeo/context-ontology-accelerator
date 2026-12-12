@@ -90,7 +90,7 @@ def test_create_namespace_retry_with_token_replays_and_strips_token(mock_get_svc
     assert request.model_dump(by_alias=True).get("clientToken") is None
 
 
-@patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_handler.build_dao")
 def test_create_grant_retry_with_token_writes_one_grant(mock_dao_cls: MagicMock, idem_table: None) -> None:
     roles_dao, mappings_dao = MagicMock(), MagicMock()
     mock_dao_cls.side_effect = [roles_dao, mappings_dao]
@@ -110,7 +110,7 @@ def test_create_grant_retry_with_token_writes_one_grant(mock_dao_cls: MagicMock,
     assert reused["statusCode"] == 409
 
 
-@patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
 def test_create_platform_grant_retry_with_token_writes_one_grant(mock_dao_cls: MagicMock, idem_table: None) -> None:
     roles_dao, mappings_dao = MagicMock(), MagicMock()
     mock_dao_cls.side_effect = [roles_dao, mappings_dao]

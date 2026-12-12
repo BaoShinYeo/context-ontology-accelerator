@@ -34,7 +34,7 @@ class TestCheckSourceApproved:
     def test_sql_metric_rejects_a_graph_source(self, monkeypatch: pytest.MonkeyPatch, status: str) -> None:
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value = _dao_returning({"status": status, "sourceSubType": "RDF_SPARQL"})
             error = check_source_approved("ns-1", "graph-1")
         assert error is not None and "SQL expression or fragment" in error
@@ -44,14 +44,14 @@ class TestCheckSourceApproved:
     def test_approved_source_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value = _dao_returning({"status": "APPROVED"})
             assert check_source_approved("ns-1", "ds-1") is None
 
     def test_completed_source_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value = _dao_returning({"status": "COMPLETED"})
             assert check_source_approved("ns-1", "ds-1") is None
 
@@ -59,7 +59,7 @@ class TestCheckSourceApproved:
     def test_non_approved_source_rejected(self, monkeypatch: pytest.MonkeyPatch, status: str) -> None:
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value = _dao_returning({"status": status})
             error = check_source_approved("ns-1", "ds-1")
         assert error is not None
@@ -68,7 +68,7 @@ class TestCheckSourceApproved:
     def test_missing_source_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value = _dao_returning(None)
             error = check_source_approved("ns-1", "ds-missing")
         assert error is not None
@@ -84,7 +84,7 @@ class TestCheckSourceApproved:
     ) -> None:
         # Enforced even in permissive mode: the format check never depends on the table.
         monkeypatch.setenv(PERMISSIVE_ENV, "true")
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             error = check_source_approved("ns-1", data_source_id)
         assert error is not None
         assert error.startswith("dataSourceId must be")
@@ -100,7 +100,7 @@ class TestCheckSourceApproved:
         """boto3 API errors surface the AWS error code in the 503 message."""
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value.get.side_effect = ClientError(
                 {"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "slow down"}},
                 "GetItem",
@@ -111,7 +111,7 @@ class TestCheckSourceApproved:
     def test_ddb_access_denied_fails_closed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value.get.side_effect = ClientError(
                 {"Error": {"Code": "AccessDeniedException", "Message": "no"}},
                 "GetItem",
@@ -123,7 +123,7 @@ class TestCheckSourceApproved:
         """BotoCoreError (non-API failures, e.g. connection) also fails closed."""
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value.get.side_effect = EndpointConnectionError(endpoint_url="https://ddb.local")
             with pytest.raises(SourceValidationUnavailableError, match="EndpointConnectionError"):
                 check_source_approved("ns-1", "ds-1")
@@ -132,7 +132,7 @@ class TestCheckSourceApproved:
         """Non-boto exceptions still fail closed (503) rather than raw 500."""
         monkeypatch.setenv("DATA_SOURCES_TABLE", "sources")
         monkeypatch.delenv(PERMISSIVE_ENV, raising=False)
-        with patch("coa_metrics.source_status.DynamoDBDAO") as dao_cls:
+        with patch("coa_metrics.source_status.build_dao") as dao_cls:
             dao_cls.return_value.get.side_effect = RuntimeError("throttled")
             with pytest.raises(SourceValidationUnavailableError):
                 check_source_approved("ns-1", "ds-1")

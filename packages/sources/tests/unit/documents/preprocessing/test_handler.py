@@ -1111,7 +1111,7 @@ class TestEcsMain:
         exc = None
         with (
             patch.dict(os.environ, env or self._ENV_TASK),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "handler", return_value=handler_result) as mock_handler,
         ):
             try:
@@ -1170,7 +1170,7 @@ class TestEcsMain:
         dao = MagicMock()
         with (
             patch.dict(os.environ, {**self._ENV_TASK, "S3_PREFIXES": "ns1/raw/", "PDF_TEXT_EXTRACTION": "vision"}),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "list_objects") as mock_list,
             patch.object(H, "process_pdf") as mock_pdf,
             pytest.raises(SystemExit) as exc,
@@ -1235,7 +1235,7 @@ class TestEcsMain:
         dao = MagicMock()
         with (
             patch.dict(os.environ, self._ENV_TASK),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "handler", side_effect=RuntimeError("boom")),
             pytest.raises(SystemExit) as ei,
         ):
@@ -1268,7 +1268,7 @@ class TestEcsMain:
         dao = MagicMock()
         with (
             patch.dict(os.environ, self._ENV_TASK),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "handler", side_effect=raised),
             pytest.raises(SystemExit),
         ):
@@ -1305,7 +1305,7 @@ class TestEcsMain:
         dao = MagicMock()
         with (
             patch.dict(os.environ, self._ENV_TASK),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "handler", side_effect=RuntimeError("boom")),
             pytest.raises(SystemExit),
         ):
@@ -1323,7 +1323,7 @@ class TestEcsMain:
         )
         with (
             patch.dict(os.environ, self._ENV_TASK),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "handler", return_value=self._result()),
             pytest.raises(SystemExit) as exc,
         ):
@@ -1340,7 +1340,7 @@ class TestEcsMain:
         dao = MagicMock()
         with (
             patch.dict(os.environ, env, clear=True),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "list_objects") as mock_list,
             pytest.raises(SystemExit) as exc,
         ):
@@ -1365,7 +1365,7 @@ class TestEcsMain:
         dao.update.side_effect = RuntimeError("ddb unavailable")
         with (
             patch.dict(os.environ, self._ENV_TASK),
-            patch.object(H, "DynamoDBDAO", return_value=dao),
+            patch.object(H, "build_dao", return_value=dao),
             patch.object(H, "handler", return_value=self._result()),
             pytest.raises(SystemExit) as exc,
         ):

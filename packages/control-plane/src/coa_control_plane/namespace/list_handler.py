@@ -21,7 +21,8 @@ import structlog
 from coa_common import sanitize_principal_key
 from coa_common.authnz_types import PrincipalType, ResourceType
 from coa_common.constants import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PAGINATION_TOKEN_MAX_LENGTH
-from coa_common.dao import DynamoDBDAO, QueryParams
+from coa_common.dao import DatastoreDAO, QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.language_tags import effective_namespace_language
 from coa_common.logging import setup_logging
 from coa_common.pagination import check_start_key, is_rejected_start_key
@@ -95,8 +96,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
         return api_response(405, {"message": "Method not allowed"}, {"Allow": "GET"})
 
     region = os.environ["AWS_REGION"]
-    ns_dao = DynamoDBDAO(os.environ["NAMESPACES_TABLE"], region=region)
-    mappings_dao = DynamoDBDAO(os.environ["RESOURCE_ROLE_MAPPINGS_TABLE"], region=region)
+    ns_dao = build_dao(os.environ["NAMESPACES_TABLE"], region=region)
+    mappings_dao = build_dao(os.environ["RESOURCE_ROLE_MAPPINGS_TABLE"], region=region)
 
     # Validate authorizer context
     authorizer_ctx = (event.get("requestContext") or {}).get("authorizer") or {}
@@ -174,7 +175,7 @@ def _decode_offset_token(token: str | None) -> int:
 
 
 def _list_all(
-    ns_dao: DynamoDBDAO,
+    ns_dao: DatastoreDAO,
     limit: int,
     exclusive_start_key: dict[str, Any] | None,
 ) -> tuple[list[NamespaceSummary], str | None]:
@@ -220,8 +221,8 @@ def _list_all(
 
 
 def _list_for_user(
-    ns_dao: DynamoDBDAO,
-    mappings_dao: DynamoDBDAO,
+    ns_dao: DatastoreDAO,
+    mappings_dao: DatastoreDAO,
     user_id: str,
     groups: list[str],
     limit: int,
@@ -251,7 +252,7 @@ def _list_for_user(
 
 
 def resolve_accessible_namespace_ids(
-    mappings_dao: DynamoDBDAO,
+    mappings_dao: DatastoreDAO,
     user_id: str,
     groups: list[str],
 ) -> set[str]:

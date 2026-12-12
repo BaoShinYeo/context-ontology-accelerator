@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
 from coa_common.language_tags import (
     LanguageTagError,
     canonicalize_language_tag,
@@ -55,7 +55,7 @@ def namespace_language_from_item(namespace_item: dict[str, Any] | None, namespac
     return canonicalize_language_tag(effective_namespace_language(namespace_item))
 
 
-def resolve_namespace_language(ns_dao: DynamoDBDAO, namespace_id: str) -> str:
+def resolve_namespace_language(ns_dao: DatastoreDAO, namespace_id: str) -> str:
     """Read the namespace item and return its canonical language.
 
     A read error propagates unchanged; the caller fails the request.

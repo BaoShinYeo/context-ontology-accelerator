@@ -51,8 +51,9 @@ from coa_common.auth import (
     TokenValidationResult,
     build_token_authorizer,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
 from coa_common.dao.base import QueryParams
+from coa_common.dao.factory import build_dao
 
 from coa_control_plane.authorization.metrics import emit_authorization_deny, emit_authorizer_error
 
@@ -92,7 +93,7 @@ def _get_token_authorizer() -> TokenAuthorizer:
     return _token_authorizer
 
 
-_cache_invalidation_dao: DynamoDBDAO | None = None
+_cache_invalidation_dao: DatastoreDAO | None = None
 _local_cache_version: int = 0
 # principal cache key -> (expires_at_monotonic, global_roles, resource_roles).
 # The expiry is carried in the entry itself so there is one structure to clear
@@ -131,7 +132,7 @@ _ROLES_CACHE_TTL_SECONDS = _parse_ttl_seconds()
 _ROLES_CACHE_MAX_ENTRIES = 1000
 
 
-def _get_cache_invalidation_dao() -> DynamoDBDAO | None:
+def _get_cache_invalidation_dao() -> DatastoreDAO | None:
     global _cache_invalidation_dao  # noqa: PLW0603
     if _cache_invalidation_dao is not None:
         return _cache_invalidation_dao
@@ -140,7 +141,7 @@ def _get_cache_invalidation_dao() -> DynamoDBDAO | None:
         return None
     # The authorizer runs on every gated request (result caching is disabled).
     # Fail fast instead of inheriting the DAO's 30-second/three-attempt default.
-    _cache_invalidation_dao = DynamoDBDAO(table, region=os.environ["AWS_REGION"], config=sync_boto_config())
+    _cache_invalidation_dao = build_dao(table, region=os.environ["AWS_REGION"], config=sync_boto_config())
     return _cache_invalidation_dao
 
 
@@ -161,7 +162,7 @@ def _check_cache_version() -> None:
         logger.warning("Failed to check cache version, proceeding with stale cache")
 
 
-_namespaces_dao: DynamoDBDAO | None = None
+_namespaces_dao: DatastoreDAO | None = None
 
 # Recognized namespace lifecycle values. Used only for defense-in-depth logging
 # of unexpected/corrupt status values — the guard itself matches the exact
@@ -172,7 +173,7 @@ _namespaces_dao: DynamoDBDAO | None = None
 _VALID_NAMESPACE_STATUSES: frozenset[str] = frozenset({"ACTIVE", "ARCHIVED", "DELETING", "DELETED", "DELETE_FAILED"})
 
 
-def _get_namespaces_dao() -> DynamoDBDAO:
+def _get_namespaces_dao() -> DatastoreDAO:
     """Return the Namespaces-table DAO, raising if it cannot be configured.
 
     The ARCHIVED mutation guard depends on this lookup, so a missing
@@ -190,7 +191,7 @@ def _get_namespaces_dao() -> DynamoDBDAO:
             "NAMESPACES_TABLE_NAME and AWS_REGION must be configured to evaluate the ARCHIVED namespace mutation guard"
         )
     # Same synchronous-authorizer rationale as _get_cache_invalidation_dao above.
-    _namespaces_dao = DynamoDBDAO(table, region=region, config=sync_boto_config())
+    _namespaces_dao = build_dao(table, region=region, config=sync_boto_config())
     return _namespaces_dao
 
 
@@ -238,7 +239,7 @@ def _build_policy(
 def _resolve_roles(
     principal_id: str,
     groups: list[str],
-    dao: DynamoDBDAO,
+    dao: DatastoreDAO,
 ) -> tuple[list[str], list[dict[str, str]]]:
     """Resolve global and resource-scoped roles for a principal.
 
@@ -311,7 +312,7 @@ _PRINCIPAL_GRANTS_ROUTES: frozenset[tuple[str, str]] = frozenset({("GET", "/prin
 def _load_role_policies(
     global_roles: list[str],
     resource_roles: list[dict[str, str]],
-    roles_dao: DynamoDBDAO,
+    roles_dao: DatastoreDAO,
 ) -> str:
     """Load the Cedar policy text for the principal's roles (plus ``default``).
 
@@ -1007,7 +1008,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     if rrm_table:
         # Role resolution runs on every gated request. Fail fast instead of
         # inheriting the DAO's background 30-second/three-attempt default.
-        rrm_dao = DynamoDBDAO(rrm_table, region=region, config=sync_boto_config())
+        rrm_dao = build_dao(rrm_table, region=region, config=sync_boto_config())
         try:
             global_roles, resource_roles = _resolve_roles(principal_id, result.groups, rrm_dao)
         except Exception:
@@ -1045,7 +1046,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     if roles_table:
         # Cedar evaluation runs on every gated request. Same fail-fast
         # rationale as rrm_dao above.
-        roles_dao = DynamoDBDAO(roles_table, region=region, config=sync_boto_config())
+        roles_dao = build_dao(roles_table, region=region, config=sync_boto_config())
 
         try:
             # One policy load per invocation, reused below for every
