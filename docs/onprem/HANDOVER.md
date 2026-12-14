@@ -13,7 +13,7 @@ The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes usi
   - Nobody edited `coa_common/__init__.py` or `coa_serve/clients/factory.py`.
   - New dependencies are optional `onprem` extras, imported lazily.
   - `uv.lock` was not refreshed, except on `onprem/workflows`, which adds a workspace member.
-- No PRs have been opened yet.
+- Umbrella PR [#1](https://github.com/Bain/context-ontology-accelerator/pull/1) (`onprem/base` into `main`) is open. No workstream PRs have been opened yet.
 - Implementation stopped when the Cursor account hit its monthly usage limit. Commits prefixed `WIP:` were saved at that point. They are unverified and skipped the pre-commit hooks.
 
 ## Status by workstream
@@ -23,8 +23,8 @@ The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes usi
 | `onprem/platform-adapters` | 2 | Done | 5 |
 | `onprem/pg-dao` | 2 | Core done, ports remaining | 4 |
 | `onprem/compute` | 3 | Deliverables committed, end-to-end unverified | 4 |
-| `onprem/workflows` | 3 | Partial (3 of 5 pipelines) | 5 |
-| `onprem/ai-backends` | 4 | Early (LLM client only) | 2 |
+| `onprem/workflows` | 3 | Partial (4 of 5 pipelines; run-cleanup is WIP) | 5 |
+| `onprem/ai-backends` | 4 | Partial (gateway, LLM client, embedder) | 3 |
 | `onprem/graph-stores` | 5 | Partial | 3 |
 | `onprem/data-platform` | 6 | Partial | 3 |
 | `onprem/deploy` | 1 | Done | 4 |
@@ -87,27 +87,75 @@ The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes usi
 - `7c7c1fa` **WIP: `sources-doc-run-cleanup`.** Its unit tests hang, so run them with `--timeout=45` to find the hanging test.
 - `49b4445` **WIP:** `uv.lock` updated for the new `packages/workflows` workspace member. The root `pyproject.toml` was edited to add it.
 
+Already in place from `4d1af53`:
+- `coa_common.workflow_starter`, with the `WorkflowStarter` protocol and the AWS starter. The Temporal starter isn't written yet.
+- A pluggable Kubernetes Job launcher (`COA_CONTAINER_TASK_LAUNCHER`, plus `COA_TASK_*` settings for each task: `DB_ENRICHMENT`, `DOC_PREPROCESSING`, `KG_BUILD`).
+
 **Remaining**
-- Fix the hanging run-cleanup tests and finish that workflow.
-- Implement `namespace-deletion-pipeline`.
-- Add a `WorkflowStarter` abstraction (Step Functions on aws, Temporal on onprem) at the `start_execution` call sites.
-- Replace the EventBridge Scheduler rescans with Temporal Schedules.
-- Add the worker entrypoint `python -m coa_workflows.worker`.
-- Add the consumer runner `python -m coa_workflows.consumer --queue <name>` for the SQS-triggered handlers. The glue-event rescan should be disabled on onprem.
+- **`namespace-deletion-pipeline`:** 5 steps, each retried every 5 s, 3 times, with backoff, plus a MarkFailed catch.
+- **Worker entrypoint** `python -m coa_workflows.worker`, registering all workflows and activities.
+- **`TemporalWorkflowStarter`:** the execution name becomes the workflow ID. Use "use existing" for a running duplicate and "reject" for a closed one, and map Temporal statuses onto the Step Functions ones.
+- **Switch the call sites to `WorkflowStarter`:** `sources_handler`, `documents/trigger/index.py` and the namespace `delete_handler`. The standalone `packages/sources/database/trigger` bundle can't import `coa_common`, so it needs an on-prem port.
+- **Temporal Schedules for rescans:**
+  - Convert `rate()` to an interval, and AWS `cron()` to standard cron: drop the year field, change `?` to `*`, and shift numeric day-of-week down by one.
+  - Branch the schedule functions in `database_routes.py`.
+- **Consumer runner** `python -m coa_workflows.consumer --queue <name>` (repeatable). It wraps each message in an SQS-shaped event and uses `MessageBus.consume`. Disable the glue-event queue with a log line.
+
+| Queue | Handler |
+|---|---|
+| sources-db-scan | port of `database/trigger` |
+| sources-doc-ingestion | `coa_sources.documents.trigger.index` |
+| sources-doc-ingestion DLQ | `coa_sources.documents.ingestion_dlq.index` |
+| sources-graph-verify | `coa_sources.database.graph_verify.handler` |
+| sources-bulk-review | `coa_sources.database.bulk_review.worker` |
+| sources-delete | `coa_sources.api.source_deletion_worker` |
+| metric-import | `coa_metrics.api.import_worker` |
+| metric-import DLQ | `coa_metrics.api.import_dlq_handler` |
+
+- **Cache-invalidation listener** (`python -m coa_workflows.cache_invalidation`, fed by pg-dao's outbox NOTIFY): the app chart expects this entrypoint, but no branch owns it.
+- **Hanging test:** the run-cleanup tests pass on their own but time out in the full suite right after `test_stop_aborts_the_execution_stops_the_task_and_reaps`. The likely cause is that test's heartbeating fake activity outliving it and blocking the time-skipping server. Make the fake exit on cancellation, or give that test its own environment.
+
+**Mismatches with `onprem/app-chart`:**
+- Job template names (`enrichment` in the chart vs `db-enrichment` here).
+- How templates are provided: the chart uses ConfigMaps with a `job.yaml` key, while this branch reads file paths from `COA_TASK_JOB_TEMPLATE_*`.
+- `backoffLimit`: 2 in the chart vs 0 here.
+- The chart's 6 h deadline is shorter than the 8 h preprocessing timeout.
+- The chart gives Jobs less CPU and memory than the Fargate tasks they replace.
+
+**Differences from Step Functions:**
+- A Temporal `terminate` skips the reaper.
+- Execution timeouts are enforced inside the workflow.
+- There are no Lambda service-exception retries.
+- Starting an execution name that's already running returns the existing run, even with a different input.
+
+**How to test:** `UV_SYSTEM_CERTS=1 uv run pytest packages/workflows/tests/unit -q -k "not run_cleanup" --timeout=60`, then run `test_doc_run_cleanup_workflow.py` on its own. Always pass `--timeout`.
 
 ### onprem/ai-backends: early
 
 **Completed**
-- `78e2be2` OpenAI-compatible gateway settings: `COA_LLM_BASE_URL`, `COA_LLM_API_KEY`, `COA_LLM_MODEL`, `COA_LLM_FAST_MODEL`, `COA_EMBED_MODEL`, `COA_EMBED_DIMENSIONS` and `COA_GUARDRAIL_MODE`.
-- `022f42f` WIP: `OpenAICompatLLMClient` (`coa_serve/clients/openai_compat.py`), implementing `LLMClient` against LiteLLM, with mocked-transport tests. This is unverified, and an uncommitted `embeddings.py` edit was in progress when work stopped.
+- `78e2be2` **Gateway module:** `coa_common/llm_gateway.py`. It reads the `COA_LLM_*`, `COA_EMBED_*` and `COA_GUARDRAIL_MODE` settings, maps Bedrock model IDs to gateway names (Haiku-class to the fast model, the rest to the default model), and sorts LiteLLM errors into guardrail blocks and content filtering.
+- `022f42f` **Serve client:** `OpenAICompatLLMClient` (`coa_serve/clients/openai_compat.py`), covering the whole `LLMClient` protocol, with 34 tests against a mocked transport.
+  - `effort` and `thinking` become `reasoning_effort`, and `cache_*` settings are ignored.
+  - A guardrail block makes `converse()` return a BLOCKED result and `converse_stream()` raise `GuardrailBlockedError`.
+  - Also includes `ConverseShim` and `bedrock_runtime_client()`, so existing Bedrock Converse call sites can run unchanged through the gateway.
+- `ba9dbeb` WIP **Embeddings:** on onprem, `BedrockEmbedder(...)` returns an `OpenAICompatEmbedder`, so every existing construction site routes to the gateway. A new `EmbeddingDimensionMismatchError`, with `ensure_vector_dimensions()`, refuses to write vectors of the wrong length and tells the operator to re-embed.
+- **Last run:** 426 passed and 1 failed. The failure is a forkserver test that only breaks in the sandbox.
 
 **Remaining**
-- An embeddings backend in `coa_common/embeddings.py`, plus a guard against vector-dimension mismatches.
-- Route `coa_common/bedrock.py` and the direct Bedrock call sites (sources, ontology-engine, serve lexical) through the gateway.
-- The Strands OpenAI/LiteLLM model in `coa-ai/workflow-agents/.../agents/model.py`.
-- OCR with tesseract instead of Textract in sources preprocessing.
-- `scripts/onprem/reembed.py`, `deploy/litellm/config.example.yaml` and `scripts/onprem/llm_eval/`.
-- `onprem/ai-backends-alt` (`32ac8ef`) holds an alternate gateway design for reference. Reuse parts of it, but don't merge it.
+- Return the shim from `coa_common/bedrock.py` (`make_bedrock_runtime_client`, `BedrockClient`) on onprem.
+- Switch the direct `boto3.client("bedrock-runtime")` calls in ontology-engine (`grounding.py`, `inducer/services/llm.py`, `rigor_ontology.py`, `bridge/service.py`). `onprem/ai-backends-alt` (`32ac8ef`) already has these diffs; take them from there and don't merge that branch.
+- Call the dimension guard in ontology-engine `stores/opensearch_vector.py` and metric-service `opensearch_client.embed_metrics`, and add tests for the gateway and embedder.
+- **Strands:** use `strands.models.openai.OpenAIModel` (strands 1.48.0) in workflow-agents `model.py`.
+- **OCR:** pytesseract in sources preprocessing, plus `tesseract-ocr poppler-utils` in that Dockerfile.
+- `scripts/onprem/reembed.py`, `deploy/litellm/config.example.yaml` (use `drop_params: true`) and `scripts/onprem/llm_eval/`.
+- **Still on Bedrock:** the serve lexical retriever (graphrag uses its own Bedrock LLM, so lexical retrieval reports unavailable on onprem) and `guardrail_screener.py` (ApplyGuardrail has no gateway equivalent, so disable it on onprem).
+
+**Known issues**
+- Guardrail blocks are detected by a heuristic: HTTP 400/403/422 with "guardrail" in the message.
+- Embedding requests don't send a `dimensions` parameter and have no query/document prefixes, which can hurt retrieval with e5- or bge-style models.
+- `openai` and `pytesseract` are installed only in this worktree's venv, so test with `uv run --no-sync`.
+
+**factory.py wiring:** on onprem, build `OpenAICompatLLMClient()` instead of `BedrockLLMClient()` in `_build_default_clients`, and add `LLMClient` to the `.base` import.
 
 ### onprem/graph-stores: partial
 
