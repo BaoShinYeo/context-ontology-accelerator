@@ -32,7 +32,7 @@ The smoke test (`scripts/onprem/smoke-test.sh`) passes:
 | Query through serve | `POST /serve/invocations` runs the orchestrator: 768-dim query embedding from Ollama, tier routing, tier-3 agentic synthesis on `qwen2.5:1.5b` through LiteLLM. It answers, with no data (see Remaining). |
 | Document ingestion | Presigned upload to SeaweedFS, document source, `sources-doc-ingestion-pipeline` workflow: preprocessing Job, kg-build Job (graphrag extraction through the gateway, lexical graph in Neo4j, chunk/topic vectors in pgvector). The workflow completes and the source is `COMPLETED`. |
 
-Unit tests (`pytest --timeout=120`, `-n` where it helps): libs/common 4,194 passed; context-manager 18,532; sources 3,696; control-plane 1,094; ontology-engine 6,301; metric-service 6,144; mcp-server 650; data-layer 348; workflows 70; repo `tests/unit` 865 (with `COA_PUBLIC_MIRROR=1`). The live Postgres DAO and table-shim tests (11) pass against a real database with `COA_PG_TEST_DSN`. mypy (the pre-commit hook) on every changed file reports no errors that `onprem/base` does not already have.
+Unit tests (`pytest --timeout=120`, `-n` where it helps): libs/common 4,196 passed; context-manager 18,532; sources 3,696; control-plane 1,094; ontology-engine 6,301; metric-service 6,144; mcp-server 650; data-layer 348; workflows 70; repo `tests/unit` 865 (with `COA_PUBLIC_MIRROR=1`). The live Postgres DAO and table-shim tests (11) pass against a real database with `COA_PG_TEST_DSN`. mypy (the pre-commit hook) on every changed file reports no errors that `onprem/base` does not already have.
 
 ### Integration work done here
 
