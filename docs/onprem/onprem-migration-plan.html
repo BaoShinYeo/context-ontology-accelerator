@@ -1,0 +1,1081 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COA on-prem open-source stack — migration plan review</title>
+<style>
+  /* Approximates AWS Cloudscape (visual refresh) tokens used by packages/web-app. */
+  :root {
+    color-scheme: light dark;
+    --bg-page: #f9f9fa;
+    --bg-container: #ffffff;
+    --bg-subtle: #f3f3f7;
+    --text: #0f141a;
+    --text-2: #656871;
+    --border: #c6c6cd;
+    --border-strong: #8c8c94;
+    --primary: #006ce0;
+    --primary-hover: #002b66;
+    --primary-text: #ffffff;
+    --success: #00802f;
+    --success-bg: #effff1;
+    --warning: #855900;
+    --warning-bg: #fffef0;
+    --warning-border: #fbd332;
+    --error: #db0000;
+    --error-bg: #fff5f5;
+    --info-bg: #f0fbff;
+    --sev-high: #ce3311;
+    --sev-med: #f89256;
+    --sev-low: #f2cd54;
+    --sev-on-light: #0f141a;
+    --radius-c: 16px;
+    --radius-b: 20px;
+    --radius-i: 8px;
+    --shadow: 0 1px 1px 1px rgba(233, 235, 237, .9), 0 6px 24px rgba(0, 7, 22, .06);
+    --font: "Open Sans", "Helvetica Neue", Roboto, Arial, sans-serif;
+    --mono: Monaco, Menlo, Consolas, "Courier Prime", Courier, "Courier New", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-page: #0f141a;
+      --bg-container: #161d26;
+      --bg-subtle: #1b232d;
+      --text: #dedee3;
+      --text-2: #a4a4ad;
+      --border: #424650;
+      --border-strong: #656871;
+      --primary: #42b4ff;
+      --primary-hover: #75cfff;
+      --primary-text: #0f141a;
+      --success: #2bb534;
+      --success-bg: #001401;
+      --warning: #ffe347;
+      --warning-bg: #191100;
+      --warning-border: #8f7300;
+      --error: #ff7a7a;
+      --error-bg: #1f0000;
+      --info-bg: #001129;
+      --shadow: 0 1px 1px 1px rgba(0, 0, 0, .3), 0 6px 24px rgba(0, 0, 0, .35);
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  :where(.grid, .flex) > * { min-width: 0; }
+  :where(p, h1, h2, h3, h4, li, dd, td, th, .badge, label, code) { overflow-wrap: anywhere; }
+  :where(img, svg, video, canvas) { max-width: 100%; height: auto; }
+
+  html { background: var(--bg-page); }
+  body {
+    margin: 0;
+    background: var(--bg-page);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  a { color: var(--primary); }
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 4px;
+    word-break: break-word;
+  }
+  h1 { font-size: 28px; line-height: 36px; margin: 0 0 8px; font-weight: 700; letter-spacing: -.01em; }
+  h2 { font-size: 20px; line-height: 28px; margin: 0; font-weight: 700; }
+  h3 { font-size: 16px; line-height: 22px; margin: 0; font-weight: 700; }
+  p { margin: 0; }
+  .muted { color: var(--text-2); }
+  .small { font-size: 12px; line-height: 16px; }
+
+  /* Top navigation */
+  .topnav {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--bg-container);
+    border-bottom: 1px solid var(--border);
+  }
+  .topnav-inner {
+    max-width: 1240px; margin: 0 auto; padding: 10px 24px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px;
+  }
+  .topnav .brand { font-weight: 700; margin-right: 8px; }
+  .topnav a { text-decoration: none; color: var(--text-2); font-weight: 600; padding: 4px 2px; }
+  .topnav a:hover { color: var(--primary); }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 24px; display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+
+  .container {
+    background: var(--bg-container);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-c);
+    box-shadow: var(--shadow);
+    padding: 20px 24px 24px;
+    min-width: 0;
+  }
+  .container-header { display: grid; gap: 4px; margin-bottom: 16px; }
+  .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+
+  /* Badges (Cloudscape Badge-like) */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; line-height: 18px; font-weight: 700;
+    padding: 0 8px; border-radius: 4px; white-space: nowrap;
+    background: var(--bg-subtle); color: var(--text); border: 1px solid var(--border);
+  }
+  .badge.blue { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+  .badge.green { background: transparent; border-color: var(--success); color: var(--success); }
+  .badge.grey { background: transparent; color: var(--text-2); }
+  .badge.amber { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+  .badge.red { background: var(--error-bg); border-color: var(--error); color: var(--error); }
+  .badge.sev-high { background: var(--sev-high); border-color: var(--sev-high); color: #fff; }
+  .badge.sev-med { background: var(--sev-med); border-color: var(--sev-med); color: var(--sev-on-light); }
+  .badge.sev-low { background: var(--sev-low); border-color: var(--sev-low); color: var(--sev-on-light); }
+
+  /* Header */
+  .hero { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+  .hero-goal { font-size: 16px; line-height: 24px; max-width: 900px; }
+  .decisions { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+  .decision {
+    border: 1px solid var(--border); border-left: 4px solid var(--success);
+    border-radius: 12px; padding: 14px 16px; background: var(--bg-container);
+    display: grid; gap: 6px; align-content: start;
+  }
+  .decision-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+  /* Footprint */
+  .stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+  .stat { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; align-content: start; }
+  .stat-value { font-size: 24px; line-height: 30px; font-weight: 700; }
+  .stat-label { color: var(--text-2); font-size: 12px; line-height: 16px; }
+  .two-col { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin-top: 16px; }
+  .panel { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; }
+  .panel ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .panel.portable { border-color: var(--success); background: var(--success-bg); }
+
+  .diagram-wrap {
+    margin-top: 20px; border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; background: var(--bg-container); overflow: hidden;
+  }
+  .mermaid { display: flex; justify-content: center; min-width: 0; }
+  .mermaid svg { height: auto; }
+  .caption { margin-top: 10px; color: var(--text-2); font-size: 12px; line-height: 16px; }
+
+  /* Filters */
+  .filters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); align-items: end; margin-bottom: 12px; }
+  .field { display: grid; gap: 4px; min-width: 0; }
+  .field > span { font-weight: 700; font-size: 12px; }
+  input[type="search"], input[type="text"], select, textarea {
+    width: 100%; min-width: 0;
+    font: inherit; color: var(--text); background: var(--bg-container);
+    border: 2px solid var(--border-strong); border-radius: var(--radius-i);
+    padding: 4px 10px; min-height: 32px;
+  }
+  textarea { min-height: 64px; resize: vertical; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: 2px solid var(--primary); outline-offset: 2px;
+  }
+  .result-count { color: var(--text-2); font-size: 12px; margin-bottom: 8px; }
+
+  /* Mapping table */
+  .table-wrap { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  table.map { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.map th, table.map td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  table.map thead th { background: var(--bg-subtle); font-size: 12px; font-weight: 700; color: var(--text-2); }
+  table.map tbody tr:last-child td { border-bottom: 0; }
+  table.map tbody tr:hover { background: var(--bg-subtle); }
+  .col-id { width: 64px; }
+  .col-cat { width: 13%; }
+  .col-aws { width: 17%; }
+  .col-oss { width: 20%; }
+  .col-lic { width: 15%; }
+  .col-eff { width: 90px; }
+  .row-id { font-family: var(--mono); font-size: 12px; color: var(--text-2); }
+  .lic-cell { display: flex; flex-wrap: wrap; gap: 4px; }
+  .seam-cell { display: grid; gap: 4px; }
+  .seam-cell .note { color: var(--text-2); font-size: 12px; line-height: 16px; }
+  .empty { padding: 24px; text-align: center; color: var(--text-2); }
+  @media (max-width: 820px) {
+    table.map, table.map tbody, table.map tr, table.map td { display: block; width: 100%; }
+    table.map thead { display: none; }
+    table.map tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
+    table.map tbody tr:last-child { border-bottom: 0; }
+    table.map td { border: 0; padding: 4px 14px; }
+    table.map td::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+  }
+
+  /* Risk register */
+  .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .chip {
+    font: inherit; font-weight: 700; font-size: 12px;
+    border: 2px solid var(--border-strong); background: var(--bg-container); color: var(--text);
+    border-radius: var(--radius-b); padding: 2px 12px; cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--primary-text); }
+  .risk-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .risk {
+    border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    display: grid; gap: 8px; align-content: start; background: var(--bg-container);
+  }
+  .risk[data-sev="High"] { border-top: 4px solid var(--sev-high); }
+  .risk[data-sev="Medium"] { border-top: 4px solid var(--sev-med); }
+  .risk[data-sev="Low"] { border-top: 4px solid var(--sev-low); }
+  .risk-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  .risk-head .rid { font-family: var(--mono); font-size: 12px; color: var(--text-2); }
+  .risk dl { margin: 0; display: grid; gap: 6px; }
+  .risk dt { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+  .risk dd { margin: 0; }
+  .risk .mitigation { border-left: 3px solid var(--success); padding-left: 10px; }
+
+  /* Phases */
+  .phase-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); margin-top: 16px; }
+  .phase { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; align-content: start; }
+  .phase-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+  .branches { display: flex; flex-wrap: wrap; gap: 4px; }
+  .alert {
+    display: grid; gap: 4px; border: 1px solid var(--primary); background: var(--info-bg);
+    border-radius: 12px; padding: 10px 14px; margin-top: 12px;
+  }
+  .alert.warn { border-color: var(--warning-border); background: var(--warning-bg); }
+
+  /* Decision forms */
+  .q-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  form.q { border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: grid; gap: 12px; background: var(--bg-container); }
+  .q-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .options { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+  .option {
+    position: relative; display: grid; gap: 6px; align-content: start;
+    border: 2px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer;
+  }
+  .option:hover { border-color: var(--border-strong); }
+  .option:has(input:checked) { border-color: var(--primary); background: var(--info-bg); }
+  .option-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-weight: 700; }
+  .option-title input { margin: 0; accent-color: var(--primary); }
+  .option ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: 13px; }
+  .pro::marker { content: "+  "; color: var(--success); font-weight: 700; }
+  .con::marker { content: "–  "; color: var(--error); font-weight: 700; }
+  .q-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .btn {
+    font: inherit; font-weight: 700; cursor: pointer;
+    border-radius: var(--radius-b); padding: 4px 18px; min-height: 32px;
+    border: 2px solid var(--primary); background: var(--primary); color: var(--primary-text);
+  }
+  .btn:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn.normal { background: var(--bg-container); color: var(--primary); }
+  .btn.normal:hover { background: var(--info-bg); color: var(--primary-hover); }
+  .state { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: var(--radius-b); border: 1px solid var(--border); color: var(--text-2); }
+  .state[data-state="selected"] { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning); }
+  .state[data-state="queued"] { border-color: var(--success); background: var(--success-bg); color: var(--success); }
+  .connectors { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+  .connector { display: flex; gap: 8px; align-items: flex-start; border: 2px solid var(--border); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+  .connector:has(input:checked) { border-color: var(--primary); background: var(--info-bg); }
+  .connector input { margin-top: 3px; accent-color: var(--primary); }
+  .connector .rank { margin-left: auto; font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--primary); }
+  .order-line { font-size: 13px; }
+  .copy-all { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 16px; }
+  .copy-all textarea { flex-basis: 100%; }
+  footer { max-width: 1240px; margin: 0 auto; padding: 0 24px 32px; color: var(--text-2); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<nav class="topnav" aria-label="Sections">
+  <div class="topnav-inner">
+    <span class="brand">COA · On-prem plan</span>
+    <a href="#overview">Overview</a>
+    <a href="#current-target">Current vs target</a>
+    <a href="#mapping">Service mapping</a>
+    <a href="#risks">Risks</a>
+    <a href="#phases">Phases</a>
+    <a href="#decisions">Decisions needed</a>
+  </div>
+</nav>
+
+<main>
+
+  <!-- 1. Header -->
+  <section id="overview" class="container hero" aria-labelledby="title">
+    <div class="container-header" style="margin-bottom:0">
+      <span class="eyebrow">Technical plan · review before implementation</span>
+      <h1 id="title">On-prem, open-source deployment for the Context Ontology Accelerator</h1>
+      <p class="hero-goal">
+        <strong>Goal:</strong> make COA deployable on-prem on Kubernetes by adding config-selectable open-source backends
+        alongside the existing AWS ones. AWS-managed services are replaced with self-hosted OSS equivalents behind existing
+        or new abstraction seams, and the <strong>AWS profile keeps working throughout</strong>.
+      </p>
+    </div>
+    <div class="decisions" aria-label="Confirmed decisions">
+      <article class="decision" id="decision-pluggable">
+        <div class="decision-head"><h3>Pluggable backends</h3><span class="badge green">✓ Confirmed</span></div>
+        <p>AWS stays a supported profile; a new <code>onprem</code> profile is selected by <code>COA_PLATFORM=aws|onprem</code>, read by <code>SCLConfig</code> in <code>libs/common/src/coa_common/config.py</code>.</p>
+      </article>
+      <article class="decision" id="decision-k8s">
+        <div class="decision-head"><h3>Kubernetes + Helm</h3><span class="badge green">✓ Confirmed</span></div>
+        <p>Kubernetes is the on-prem runtime, with new charts under <code>deploy/helm/</code>. CDK in <code>infra/</code> stays for AWS.</p>
+      </article>
+      <article class="decision" id="decision-litellm">
+        <div class="decision-head"><h3>LiteLLM gateway</h3><span class="badge green">✓ Confirmed</span></div>
+        <p>An OpenAI-compatible gateway for chat and embeddings. It can point at self-hosted vLLM or TEI models, or at an approved external API.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- 2. Current vs target -->
+  <section id="current-target" class="container" aria-labelledby="ct-title">
+    <div class="container-header">
+      <span class="eyebrow">Current vs target</span>
+      <h2 id="ct-title">From an AWS-managed footprint to self-hosted services on Kubernetes</h2>
+      <p class="muted">Counts come from a repo scan and are approximate.</p>
+    </div>
+
+    <h3 style="margin-bottom:10px">Current AWS footprint</h3>
+    <div class="stats">
+      <div class="stat"><span class="stat-value">~40</span><span class="stat-label">Lambdas behind API Gateway</span></div>
+      <div class="stat"><span class="stat-value">5</span><span class="stat-label">Step Functions pipelines</span></div>
+      <div class="stat"><span class="stat-value">~18</span><span class="stat-label">SQS queues, plus EventBridge and Scheduler</span></div>
+      <div class="stat"><span class="stat-value">9–10</span><span class="stat-label">DynamoDB tables (GSIs, TTL, transactions, Streams)</span></div>
+      <div class="stat"><span class="stat-value">~570</span><span class="stat-label">files using Neptune SPARQL</span></div>
+      <div class="stat"><span class="stat-value">~48</span><span class="stat-label">files using Neptune openCypher</span></div>
+      <div class="stat"><span class="stat-value">3 + 1</span><span class="stat-label">Fargate batch task types plus the ontology-engine service</span></div>
+      <div class="stat"><span class="stat-value">2</span><span class="stat-label">AgentCore runtimes, plus AgentCore Memory</span></div>
+    </div>
+
+    <div class="two-col">
+      <div class="panel">
+        <h3>Other AWS dependencies</h3>
+        <ul>
+          <li><strong>Storage and search:</strong> S3 with heavy presigned-URL use; OpenSearch Serverless for vectors; Neptune Analytics.</li>
+          <li><strong>Data platform:</strong> Athena plus Java federation Lambdas in <code>connectors/</code>, Glue, Lake Formation, DataZone/SMUS.</li>
+          <li><strong>AI:</strong> Bedrock (Claude Sonnet and Haiku, Cohere embed v4, Titan v2), a Bedrock Guardrail, Textract, Strands <code>BedrockModel</code>.</li>
+          <li><strong>Edge and ops:</strong> CloudFront, WAF, Cognito, SSM, Secrets Manager, KMS, CloudWatch, X-Ray, ECR, dynamic per-namespace VKG services.</li>
+        </ul>
+      </div>
+      <div class="panel portable">
+        <h3>Already portable</h3>
+        <ul>
+          <li>Cedar authorization runs locally via <code>cedarpy</code>.</li>
+          <li>The web app uses <code>oidc-client-ts</code>, and the identity provider already supports OIDC (<code>IdpType.OIDC</code> in <code>infra/lib/types.ts</code>).</li>
+          <li>ontology-engine, context-manager and mcp-server already run on FastAPI.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="diagram-wrap" id="target-architecture">
+      <h3 style="margin-bottom:8px">Target on-prem architecture</h3>
+<pre class="mermaid">
+flowchart LR
+  user["Browser and MCP clients"] --> ingress["Envoy Gateway or NGINX Ingress"]
+  keycloak["Keycloak OIDC"] -. JWT .-> ingress
+  ingress --> webapp["web-app (nginx static)"]
+  ingress --> apis["COA API services (FastAPI)"]
+  ingress --> serve["context-manager and mcp-server"]
+  subgraph data["Data and messaging"]
+    pg[("PostgreSQL")]
+    obj[("S3-compatible object store")]
+    mq["RabbitMQ"]
+    bao["OpenBao secrets"]
+  end
+  subgraph orch["Orchestration"]
+    temporal["Temporal workflows and schedules"]
+    jobs["K8s Jobs: enrichment, preprocess, kg-build"]
+  end
+  subgraph know["Knowledge and AI"]
+    litellm["LiteLLM gateway"]
+    vllm["vLLM / TEI models"]
+    fuseki[("Jena Fuseki SPARQL")]
+    pgraph[("Property graph: Neo4j CE or Apache AGE")]
+    os[("OpenSearch k-NN")]
+  end
+  subgraph dplat["Data platform"]
+    vkg["Ontop VKG"]
+    trino["Trino federation"]
+    srcdbs[("Customer databases")]
+    catalog["OpenMetadata"]
+  end
+  apis --> pg
+  apis --> obj
+  apis --> mq
+  apis --> bao
+  apis --> temporal
+  temporal --> jobs
+  apis --> catalog
+  serve --> litellm
+  litellm --> vllm
+  serve --> fuseki
+  serve --> pgraph
+  serve --> os
+  serve --> vkg
+  serve --> trino
+  trino --> srcdbs
+  allsvc["All services"] --> otel["OTel to Prometheus, Loki, Tempo, Grafana"]
+</pre>
+      <p class="caption">Every box is a Kubernetes workload or Helm-installed dependency. Dashed edge: Keycloak issues the JWTs that the ingress and the shared FastAPI authorizer middleware validate.</p>
+    </div>
+  </section>
+
+  <!-- 3. Mapping table -->
+  <section id="mapping" class="container" aria-labelledby="map-title">
+    <div class="container-header">
+      <span class="eyebrow">AWS-to-OSS mapping</span>
+      <h2 id="map-title">Service mapping, licenses, effort and the code seam each change goes through</h2>
+      <p class="muted">
+        Most services swap behind a single seam. The <strong>High-effort rows</strong> (DynamoDB, Neptune, Bedrock, Athena, Lake Formation, DataZone, Step Functions) carry most of the risk.
+        <strong>Two licenses need sign-off</strong>: Grafana/Loki/Tempo (AGPL-3.0) and Neo4j CE (GPLv3). Effort is an estimate based on the risk register.
+      </p>
+    </div>
+
+    <div class="filters" role="group" aria-label="Filter the mapping table">
+      <label class="field"><span>Search</span><input type="search" id="f-search" placeholder="Service, tool, file…"></label>
+      <label class="field"><span>Area</span><select id="f-cat"><option value="">All areas</option></select></label>
+      <label class="field"><span>Effort</span>
+        <select id="f-eff"><option value="">Any effort</option><option>High</option><option>Medium</option><option>Low</option></select>
+      </label>
+      <label class="field"><span>License</span>
+        <select id="f-lic">
+          <option value="">Any license</option>
+          <option value="permissive">Permissive only</option>
+          <option value="weak">Weak copyleft (MPL, LGPL)</option>
+          <option value="strong">Strong copyleft (GPL, AGPL)</option>
+        </select>
+      </label>
+    </div>
+    <div class="result-count" id="map-count" aria-live="polite"></div>
+    <div class="table-wrap">
+      <table class="map" id="map-table">
+        <thead>
+          <tr>
+            <th class="col-id" scope="col">ID</th>
+            <th class="col-cat" scope="col">Area</th>
+            <th class="col-aws" scope="col">AWS service</th>
+            <th class="col-oss" scope="col">OSS replacement</th>
+            <th class="col-lic" scope="col">License</th>
+            <th class="col-eff" scope="col">Effort</th>
+            <th scope="col">Code seam</th>
+          </tr>
+        </thead>
+        <tbody id="map-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. Risk register -->
+  <section id="risks" class="container" aria-labelledby="risk-title">
+    <div class="container-header">
+      <span class="eyebrow">Risk register</span>
+      <h2 id="risk-title">Five high risks, four medium, one low</h2>
+      <p class="muted">The high risks are where AWS behavior leaks into code or where there's no drop-in OSS equivalent.</p>
+    </div>
+    <div class="chip-row" role="group" aria-label="Filter risks by severity">
+      <button type="button" class="chip" data-sev-filter="all" aria-pressed="true">All (10)</button>
+      <button type="button" class="chip" data-sev-filter="High" aria-pressed="false">High (5)</button>
+      <button type="button" class="chip" data-sev-filter="Medium" aria-pressed="false">Medium (4)</button>
+      <button type="button" class="chip" data-sev-filter="Low" aria-pressed="false">Low (1)</button>
+    </div>
+    <div class="risk-grid" id="risk-grid"></div>
+  </section>
+
+  <!-- 5. Phases -->
+  <section id="phases" class="container" aria-labelledby="phase-title">
+    <div class="container-header">
+      <span class="eyebrow">Phasing</span>
+      <h2 id="phase-title">Phase 0 lands the seams; phases 1–7 are being built in parallel</h2>
+      <p class="muted">Each phase is shippable on its own, and the AWS profile keeps working throughout.</p>
+    </div>
+    <div class="diagram-wrap" id="phase-timeline" style="margin-top:0">
+<pre class="mermaid">
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 70}}}%%
+flowchart LR
+  p0["Phase 0: Review and seams<br/>onprem/base"]
+  p1["Phase 1: Foundation charts<br/>onprem/deploy"]
+  p2a["Phase 2: Postgres DAO<br/>onprem/pg-dao"]
+  p2b["Phase 2: Platform adapters<br/>onprem/platform-adapters"]
+  p3a["Phase 3: Compute<br/>onprem/compute"]
+  p3b["Phase 3: Temporal workflows<br/>onprem/workflows"]
+  p4["Phase 4: AI backends<br/>onprem/ai-backends"]
+  p5["Phase 5: Graph stores<br/>onprem/graph-stores"]
+  p6["Phase 6: Data platform<br/>onprem/data-platform"]
+  p7["Phase 7: App chart and docs<br/>onprem/app-chart"]
+  integ["Integrate and run e2e<br/>on k3d/kind"]
+  p0 --> p1 & p2a & p2b & p3a & p3b & p4 & p5 & p6 & p7
+  p1 & p2a & p2b & p3a & p3b & p4 & p5 & p6 & p7 --> integ
+</pre>
+      <p class="caption">All nine branches exist locally. Phases 2 and 3 are each split across two branches. The branch-to-phase mapping is inferred from the branch names; annotate it if any is wrong.</p>
+    </div>
+
+    <div class="phase-list" id="phase-list"></div>
+    <div class="alert warn">
+      <strong>Parallel-build caveat</strong>
+      <span>Phases 3–6 call the Phase 2 factories (DAO, secrets, config, message bus), and Phase 7 packages the Phase 1 charts. Freezing the Phase 0 interfaces early keeps the parallel branches from drifting before integration.</span>
+    </div>
+  </section>
+
+  <!-- 6. Decision inputs -->
+  <section id="decisions" class="container" aria-labelledby="dec-title">
+    <div class="container-header">
+      <span class="eyebrow">Decisions needed</span>
+      <h2 id="dec-title">Five choices that shape Phases 1, 3, 5 and 6</h2>
+      <p class="muted">Selecting an option only changes this page. Press <strong>Queue answer</strong> to queue it for the agent, then <strong>Send to Agent</strong> in the Lavish toolbar.</p>
+    </div>
+
+    <div class="q-grid">
+
+      <form class="q" id="q-graph" data-lavish-question="property-graph" data-q-label="Property graph store">
+        <div class="q-head"><h3>1. Property graph store (openCypher workloads)</h3><span class="state" data-state="none">Not selected</span></div>
+        <p class="muted">Replaces Neptune openCypher and Neptune Analytics (~48 files). Vectors move to OpenSearch in either case.</p>
+        <div class="options">
+          <label class="option">
+            <span class="option-title"><input type="radio" name="property-graph" value="Neo4j Community Edition"> Neo4j Community Edition <span class="badge amber">GPLv3</span> <span class="badge blue">Recommended</span></span>
+            <ul>
+              <li class="pro">The installed <code>graphrag-lexical-graph</code> 3.21.0 ships a Neo4j graph store (<code>neo4j_graph_store.py</code>).</li>
+              <li class="pro">Mature Cypher; closest to the existing openCypher queries.</li>
+              <li class="con">GPLv3 needs a license review. CE has no clustering, so it's a single instance.</li>
+              <li class="con">Rewrites are still needed for <code>neptune.algo.*</code>, <code>vectors.topK</code> and the bulk loader.</li>
+            </ul>
+          </label>
+          <label class="option">
+            <span class="option-title"><input type="radio" name="property-graph" value="Apache AGE"> Apache AGE <span class="badge green">Apache-2.0</span></span>
+            <ul>
+              <li class="pro">Runs inside PostgreSQL, so there's one less stateful service to operate.</li>
+              <li class="pro">Permissive license.</li>
+              <li class="con">No AGE graph store in <code>graphrag-lexical-graph</code> 3.21.0, so we'd write and maintain one.</li>
+              <li class="con">Supports only a subset of openCypher, so more query rewrites.</li>
+            </ul>
+          </label>
+        </div>
+        <label class="field"><span>Notes (optional)</span><textarea name="notes" placeholder="Constraints, e.g. licensing policy, HA needs…"></textarea></label>
+        <div class="q-actions"><button type="submit" class="btn">Queue answer</button></div>
+      </form>
+
+      <form class="q" id="q-object" data-lavish-question="object-store" data-q-label="Object store">
+        <div class="q-head"><h3>2. S3-compatible object store</h3><span class="state" data-state="none">Not selected</span></div>
+        <p class="muted">Only <code>endpoint_url</code> and credentials change in <code>get_s3_client</code>; presigned URLs keep working with any of these.</p>
+        <div class="options">
+          <label class="option">
+            <span class="option-title"><input type="radio" name="object-store" value="SeaweedFS"> SeaweedFS <span class="badge green">Apache-2.0</span> <span class="badge blue">Default</span></span>
+            <ul>
+              <li class="pro">Lightweight and easy to Helm-install in a greenfield cluster.</li>
+              <li class="con">Smaller community than Ceph, and S3 API coverage needs a presigned-URL test.</li>
+            </ul>
+          </label>
+          <label class="option">
+            <span class="option-title"><input type="radio" name="object-store" value="Ceph RGW"> Ceph RGW <span class="badge grey">LGPL</span></span>
+            <ul>
+              <li class="pro">Best choice if the customer already runs Ceph.</li>
+              <li class="con">Heavy to operate from scratch (Rook, OSDs, monitors).</li>
+            </ul>
+          </label>
+          <label class="option">
+            <span class="option-title"><input type="radio" name="object-store" value="Other"> Other (customer-provided)</span>
+            <ul>
+              <li class="pro">For example, an existing enterprise S3 appliance.</li>
+              <li class="con">Avoid MinIO community: it's AGPL and now ships source only.</li>
+            </ul>
+            <input type="text" name="object-store-other" placeholder="Which store?" aria-label="Other object store">
+          </label>
+        </div>
+        <label class="field"><span>Notes (optional)</span><textarea name="notes"></textarea></label>
+        <div class="q-actions"><button type="submit" class="btn">Queue answer</button></div>
+      </form>
+
+      <form class="q" id="q-workflow" data-lavish-question="workflow-engine" data-q-label="Workflow engine">
+        <div class="q-head"><h3>3. Workflow engine (replaces 5 Step Functions + EventBridge Scheduler)</h3><span class="state" data-state="none">Not selected</span></div>
+        <p class="muted">The Step Functions logic lives in CDK ASL in <code>sources-stack.ts</code> and <code>namespace-deletion-pipeline.ts</code>, including retries, run-fencing and conditional DynamoDB tasks. Either engine means a rewrite.</p>
+        <div class="options">
+          <label class="option">
+            <span class="option-title"><input type="radio" name="workflow-engine" value="Temporal"> Temporal <span class="badge green">MIT</span> <span class="badge blue">Recommended</span></span>
+            <ul>
+              <li class="pro">Durable, code-first Python workflows: retries, fencing and conditional writes are plain code that can be unit tested.</li>
+              <li class="pro">Temporal Schedules replace EventBridge Scheduler.</li>
+              <li class="con">Adds a Temporal server and its persistence (it can use the same PostgreSQL).</li>
+            </ul>
+          </label>
+          <label class="option">
+            <span class="option-title"><input type="radio" name="workflow-engine" value="Argo Workflows"> Argo Workflows <span class="badge green">Apache-2.0</span></span>
+            <ul>
+              <li class="pro">Kubernetes-native YAML DAGs, closer in shape to declarative ASL; CronWorkflows cover schedules.</li>
+              <li class="con">Every step runs as a pod, so short steps cost more and long waits or signals are harder.</li>
+              <li class="con">Fencing logic ends up spread across YAML and container code.</li>
+            </ul>
+          </label>
+        </div>
+        <label class="field"><span>Notes (optional)</span><textarea name="notes"></textarea></label>
+        <div class="q-actions"><button type="submit" class="btn">Queue answer</button></div>
+      </form>
+
+      <form class="q" id="q-access" data-lavish-question="access-control" data-q-label="Access control">
+        <div class="q-head"><h3>4. Data access control (replaces Lake Formation)</h3><span class="state" data-state="none">Not selected</span></div>
+        <p class="muted">Per-namespace grants have to be re-expressed as Trino access-control policies. Both options plug into Trino.</p>
+        <div class="options">
+          <label class="option">
+            <span class="option-title"><input type="radio" name="access-control" value="OPA"> Open Policy Agent (OPA) <span class="badge green">Apache-2.0</span> <span class="badge blue">Leaning</span></span>
+            <ul>
+              <li class="pro">Policy as code (Rego) in git, which fits the existing Cedar approach and CI review.</li>
+              <li class="pro">Lightweight sidecar or service; Trino ships an OPA access-control plugin.</li>
+              <li class="con">No admin UI or built-in audit console for data stewards.</li>
+            </ul>
+          </label>
+          <label class="option">
+            <span class="option-title"><input type="radio" name="access-control" value="Apache Ranger"> Apache Ranger <span class="badge green">Apache-2.0</span></span>
+            <ul>
+              <li class="pro">Admin UI, audit trail, and row filters and column masks that many enterprises already know.</li>
+              <li class="con">Heavier footprint: Ranger Admin, its database and an audit store (Solr or OpenSearch).</li>
+              <li class="con">Grants live in Ranger's database rather than in reviewed code.</li>
+            </ul>
+          </label>
+        </div>
+        <label class="field"><span>Notes (optional)</span><textarea name="notes"></textarea></label>
+        <div class="q-actions"><button type="submit" class="btn">Queue answer</button></div>
+      </form>
+
+      <form class="q" id="q-connectors" data-lavish-question="trino-connectors" data-q-label="Trino connector priority">
+        <div class="q-head"><h3>5. First Trino connectors to deliver</h3><span class="state" data-state="none">Not selected</span></div>
+        <p class="muted">Check connectors in priority order; the number shows the rank. The Java Athena federation connectors don't run on Trino. Listed roughly by how often each source type appears in the Python code under <code>libs/</code> and <code>packages/</code>.</p>
+        <div class="connectors">
+          <label class="connector"><input type="checkbox" name="connector" value="PostgreSQL"><span>PostgreSQL <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="Redshift"><span>Redshift <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="MySQL"><span>MySQL <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="Snowflake"><span>Snowflake <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="SQL Server"><span>SQL Server <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="Oracle"><span>Oracle <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="Delta Lake"><span>Delta Lake <span class="muted small">built-in</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="Iceberg (Polaris REST catalog)"><span>Iceberg via Polaris <span class="muted small">built-in + catalog</span></span><span class="rank"></span></label>
+          <label class="connector"><input type="checkbox" name="connector" value="Databricks (custom plugin or JDBC-only)"><span>Databricks <span class="badge amber">no official connector</span></span><span class="rank"></span></label>
+        </div>
+        <p class="order-line" id="connector-order"><span class="muted">Priority order: none selected yet.</span></p>
+        <label class="field"><span>Notes (optional)</span><textarea name="notes" placeholder="e.g. which customers need which sources first"></textarea></label>
+        <div class="q-actions"><button type="submit" class="btn">Queue answer</button></div>
+      </form>
+    </div>
+
+    <div class="copy-all">
+      <button type="button" class="btn normal" onclick="(async (btn) => {
+        const copyRun = btn._lavishCopyRun = (btn._lavishCopyRun || 0) + 1;
+        const qs = [...document.querySelectorAll('[data-lavish-question]')];
+        const status = btn.parentElement.querySelector('[data-lavish-copy-all-status]');
+        btn.parentElement.querySelector('[data-lavish-copy-all-manual]')?.remove();
+        const out = [];
+        for (const q of qs) {
+          const key = q.getAttribute('data-lavish-question')?.trim() || 'Question';
+          const lines = [];
+          for (const el of q.querySelectorAll('input, select, textarea')) {
+            if (el.matches(':disabled')) continue;
+            if (el.closest('[data-lavish-question]') !== q) continue;
+            const isChoice = el.matches('input[type=checkbox], input[type=radio]');
+            if (isChoice && !el.checked) continue;
+            if (el.matches('input[type=button], input[type=submit], input[type=reset], input[type=image], input[type=hidden], input[type=file], input[type=range], input[type=color]')) continue;
+            let vals;
+            if (el instanceof HTMLSelectElement) {
+              vals = [...el.selectedOptions].filter((o) => !o.disabled && !o.closest('optgroup[disabled]')).map((o) => o.value.trim()).filter(Boolean);
+            } else {
+              const v = isChoice && (!el.hasAttribute('value') || !el.value.trim())
+                ? el.labels?.[0]?.textContent?.trim() || el.getAttribute('aria-label')?.trim() || el.name || ''
+                : el.value.trim();
+              vals = v ? [v] : [];
+            }
+            const label = el.name || el.labels?.[0]?.textContent?.trim() || el.getAttribute('aria-label')?.trim() || el.getAttribute('placeholder')?.trim() || el.tagName.toLowerCase();
+            for (const v of vals) lines.push('  ' + label + ': ' + v.split('\n').join('\n    '));
+          }
+          if (lines.length) out.push(key + ':\n' + lines.join('\n'));
+        }
+        const text = out.join('\n\n');
+        if (!text) {
+          status.textContent = qs.length ? 'No answers to copy yet.' : 'No questions or answers to copy.';
+          return;
+        }
+        status.textContent = '';
+        try {
+          if (typeof navigator.clipboard?.writeText !== 'function') throw new Error('Clipboard API unavailable');
+          await navigator.clipboard.writeText(text);
+          if (copyRun !== btn._lavishCopyRun) return;
+          status.textContent = 'Answers copied.';
+          return;
+        } catch {}
+        if (copyRun !== btn._lavishCopyRun) return;
+        const tmp = document.createElement('textarea');
+        tmp.value = text;
+        tmp.readOnly = true;
+        tmp.setAttribute('aria-hidden', 'true');
+        tmp.style.position = 'fixed';
+        tmp.style.left = '-10000px';
+        document.body.append(tmp);
+        tmp.focus();
+        tmp.select();
+        let ok = false;
+        try {
+          ok = document.execCommand('copy');
+        } catch {}
+        tmp.remove();
+        if (ok) {
+          status.textContent = 'Answers copied.';
+          return;
+        }
+        btn.parentElement.querySelector('[data-lavish-copy-all-manual]')?.remove();
+        const man = document.createElement('textarea');
+        man.value = text;
+        man.readOnly = true;
+        man.rows = Math.min(12, Math.max(3, text.split('\n').length));
+        man.setAttribute('aria-label', 'Answers to copy manually');
+        man.dataset.lavishCopyAllManual = '';
+        btn.insertAdjacentElement('afterend', man);
+        man.focus();
+        man.select();
+        status.textContent = 'Clipboard unavailable. Copy the answers below manually.';
+      })(this)">Copy all answers</button>
+      <span data-lavish-copy-all-status role="status" aria-live="polite" class="muted small"></span>
+      <span class="muted small">Use this if you opened the file directly without Lavish; paste the result into chat.</span>
+    </div>
+  </section>
+</main>
+
+<footer>Source: <code>on-prem_open-source_stack_32cdbe07.plan.md</code>. Seam file paths and the graphrag store list were checked against the repo on branch <code>onprem/base</code>.</footer>
+
+<script>
+  const MAPPING = [
+    { area: "Compute & edge", aws: "Lambda (~40 handlers)", oss: "FastAPI apps via one shared HTTP adapter", lic: [["Project code", "permissive"]], eff: "Medium",
+      seam: ["New shared adapter: HTTP request → API Gateway event shape"], note: "Handler code stays unchanged. Needed for control-plane, sources, metric-service and data-layer." },
+    { area: "Compute & edge", aws: "API Gateway + authorizer Lambda", oss: "Envoy Gateway (or NGINX Ingress) + shared FastAPI auth middleware", lic: [["Envoy Gateway Apache-2.0", "permissive"]], eff: "Medium",
+      seam: ["infra/lib/api-routes.ts"], note: "Generate ingress routes from the same Smithy OpenAPI source." },
+    { area: "Compute & edge", aws: "WAF", oss: "Coraza / ModSecurity", lic: [["Apache-2.0", "permissive"]], eff: "Low", seam: [], note: "Ingress-level rule set." },
+    { area: "Compute & edge", aws: "CloudFront + S3 static hosting", oss: "nginx container serving the web-app build", lic: [["nginx BSD-2-Clause", "permissive"]], eff: "Low",
+      seam: ["runtime-config.json"], note: "Rendered per environment at container start." },
+    { area: "Compute & edge", aws: "AgentCore Runtime (2)", oss: "Kubernetes Deployments", lic: [["Apache-2.0", "permissive"]], eff: "Low", seam: [], note: "" },
+    { area: "Compute & edge", aws: "Fargate RunTask (3 task types)", oss: "Kubernetes Jobs", lic: [["Apache-2.0", "permissive"]], eff: "Medium", seam: [], note: "Launched by Temporal activities. Cloud Map becomes Kubernetes Service DNS." },
+    { area: "Identity & secrets", aws: "Cognito", oss: "Keycloak", lic: [["Keycloak Apache-2.0", "permissive"]], eff: "Low",
+      seam: ["IdpType.OIDC in infra/lib/types.ts", "oidc-client-ts (web-app)"], note: "Uses the existing OIDC path." },
+    { area: "Identity & secrets", aws: "Secrets Manager + KMS", oss: "OpenBao", lic: [["OpenBao MPL-2.0", "weak"]], eff: "Medium",
+      seam: ["SecretsProvider (new, libs/common)"], note: "Namespace binding moves from secret tags to custom_metadata. Vault is BSL, so it's avoided." },
+    { area: "Identity & secrets", aws: "SSM Parameter Store", oss: "ConfigMaps + env vars", lic: [["Apache-2.0", "permissive"]], eff: "Low",
+      seam: ["ConfigProvider (new, libs/common)"], note: "" },
+    { area: "Identity & secrets", aws: "STS cross-account roles", oss: "Not applicable on-prem", lic: [["n/a", "permissive"]], eff: "Low",
+      seam: [], note: "Cross-account source features are disabled in the onprem profile." },
+    { area: "Orchestration", aws: "Step Functions (5 pipelines)", oss: "Temporal workflows", lic: [["Temporal MIT", "permissive"]], eff: "High",
+      seam: ["sources-stack.ts", "namespace-deletion-pipeline.ts"], note: "ASL with retries and run-fencing is a rewrite, not a translation." },
+    { area: "Orchestration", aws: "EventBridge Scheduler", oss: "Temporal Schedules", lic: [["Temporal MIT", "permissive"]], eff: "Low", seam: [], note: "" },
+    { area: "Orchestration", aws: "SQS (~18 queues) + EventBridge events", oss: "RabbitMQ with dead-letter queues", lic: [["RabbitMQ MPL-2.0", "weak"]], eff: "Medium",
+      seam: ["MessageBus (new, libs/common)"], note: "" },
+    { area: "Data stores", aws: "DynamoDB (9–10 tables)", oss: "PostgreSQL (CloudNativePG), JSONB per table, GSIs → indexes, TTL → reaper CronJob", lic: [["PostgreSQL License", "permissive"]], eff: "High",
+      seam: ["PostgresDAO(DatastoreDAO) next to libs/common/src/coa_common/dao/dynamodb.py", "packages/ontology-engine/src/coa_ontology/dynamo_store.py", "libs/common/src/coa_common/idempotency.py", "libs/common/src/coa_common/run_visibility.py"],
+      note: "Needs a DynamoDB-expression translator. The last three modules bypass the DAO and are ported separately." },
+    { area: "Data stores", aws: "DynamoDB Streams (Roles, RRM)", oss: "Outbox table + LISTEN/NOTIFY", lic: [["PostgreSQL License", "permissive"]], eff: "Medium", seam: [], note: "Drives cache invalidation." },
+    { area: "Data stores", aws: "S3 (incl. presigned URLs)", oss: "SeaweedFS, or Ceph RGW if one already exists", lic: [["SeaweedFS Apache-2.0", "permissive"], ["Ceph LGPL", "weak"]], eff: "Low",
+      seam: ["get_s3_client in libs/common/src/coa_common/s3.py"], note: "Only endpoint_url and credentials change." },
+    { area: "Data stores", aws: "AgentCore Memory", oss: "PostgreSQL session store", lic: [["PostgreSQL License", "permissive"]], eff: "Medium", seam: [], note: "" },
+    { area: "Graph & search", aws: "Neptune SPARQL (~570 files)", oss: "Apache Jena Fuseki (TDB2)", lic: [["Jena Fuseki Apache-2.0", "permissive"]], eff: "High",
+      seam: ["FusekiGraphStore in packages/ontology-engine/src/coa_ontology/stores/factory.py"], note: "New onprem backend; replaces the bulk loader and IAM auth." },
+    { area: "Graph & search", aws: "Neptune openCypher + Neptune Analytics", oss: "Neo4j Community or Apache AGE; vectors in OpenSearch", lic: [["Neo4j CE GPLv3", "strong"], ["Apache AGE Apache-2.0", "permissive"]], eff: "High",
+      seam: ["Property-graph store in stores/factory.py", "graphrag-lexical-graph config"], note: "Rewrite neptune.algo.*, vectors.topK and the loader. See decision 1." },
+    { area: "Graph & search", aws: "OpenSearch Serverless", oss: "Self-managed OpenSearch (k-NN)", lic: [["OpenSearch Apache-2.0", "permissive"]], eff: "Low",
+      seam: ["libs/common/src/coa_common/opensearch/client.py"], note: "SigV4 is replaced by basic auth or mTLS." },
+    { area: "AI", aws: "Bedrock chat (Claude Sonnet, Haiku)", oss: "LiteLLM gateway → vLLM", lic: [["LiteLLM MIT", "permissive"], ["vLLM Apache-2.0", "permissive"]], eff: "High",
+      seam: ["OpenAICompatLLMClient in packages/context-manager/src/coa_serve/clients/base.py", "packages/context-manager/src/coa_serve/clients/factory.py", "Strands LiteLLMModel in coa-ai/workflow-agents/src/coa_workflow_agents/agents/model.py"],
+      note: "Needs a feature-mapping layer for effort, thinking and prompt caching, plus an evaluation harness." },
+    { area: "AI", aws: "Bedrock embeddings (Cohere v4, Titan v2)", oss: "LiteLLM → vLLM or TEI (e.g. BGE-M3)", lic: [["LiteLLM MIT", "permissive"], ["vLLM Apache-2.0", "permissive"]], eff: "Medium",
+      seam: ["LiteLLM backend in libs/common/src/coa_common/embeddings.py"], note: "Dimensions change, so every namespace needs a re-embed job. Check the TEI license with licenses.py." },
+    { area: "AI", aws: "Bedrock Guardrail", oss: "LiteLLM guardrail hooks + LLM Guard or NeMo Guardrails", lic: [["LiteLLM MIT", "permissive"]], eff: "Medium", seam: [], note: "Replaces the content-filter stop reason." },
+    { area: "AI", aws: "Textract", oss: "Tesseract (or PaddleOCR) via unstructured", lic: [["Tesseract Apache-2.0", "permissive"]], eff: "Low", seam: [], note: "unstructured is already a dependency." },
+    { area: "Data platform", aws: "Athena + Java federation Lambdas", oss: "Trino federation with built-in connectors", lic: [["Trino Apache-2.0", "permissive"]], eff: "High",
+      seam: ["TrinoQueryExecutor next to packages/context-manager/src/coa_serve/clients/athena.py", "source_db.py (secrets lookup only)"], note: "Databricks has no official Trino connector. See decision 5." },
+    { area: "Data platform", aws: "Glue Data Catalog", oss: "Trino dynamic catalogs + Apache Polaris (Iceberg REST)", lic: [["Polaris Apache-2.0", "permissive"]], eff: "Medium", seam: [], note: "Polaris is only needed where lakehouse tables exist." },
+    { area: "Data platform", aws: "Lake Formation", oss: "Trino access control via OPA or Apache Ranger", lic: [["OPA Apache-2.0", "permissive"], ["Ranger Apache-2.0", "permissive"]], eff: "High",
+      seam: [], note: "Per-namespace grants re-expressed as policies. See decision 4." },
+    { area: "Data platform", aws: "DataZone / SMUS", oss: "OpenMetadata", lic: [["OpenMetadata Apache-2.0", "permissive"]], eff: "High",
+      seam: ["MetadataStoreClient in libs/common/src/coa_common/metadata_store/base.py"], note: "Asset catalog and SMUS project flows touch about 120 files." },
+    { area: "Ops", aws: "CloudWatch + X-Ray", oss: "OpenTelemetry → Prometheus, Alertmanager, Loki, Tempo, Grafana", lic: [["Prometheus Apache-2.0", "permissive"], ["⚑ Grafana/Loki/Tempo AGPL-3.0", "strong"]], eff: "Medium",
+      seam: [], note: "AGPL flagged: needs legal sign-off, especially if modified or redistributed." },
+    { area: "Ops", aws: "ECR", oss: "Harbor (air-gapped image mirroring)", lic: [["Harbor Apache-2.0", "permissive"]], eff: "Low", seam: [], note: "" },
+  ];
+
+  const RISKS = [
+    { sev: "High", title: "DynamoDB expression dialect leaks into the DAO API",
+      issue: "QueryParams.key_condition and condition are DynamoDB expression strings. dynamo_store.py uses a single-table design.",
+      mit: "Write a translator for the subset actually used, so callers stay unchanged, with golden tests that compare against moto. Give dynamo_store.py a dedicated schema.", phase: "Phase 2 · onprem/pg-dao" },
+    { sev: "High", title: "Lake Formation and DataZone have no drop-in OSS equivalent",
+      issue: "Per-namespace grants, the asset catalog and SMUS project flows (~120 files) must be re-expressed, which changes behavior.",
+      mit: "Implement OpenMetadata behind MetadataStoreClient and grants as OPA or Ranger policies. Add behavior-parity tests per grant type.", phase: "Phase 6 · onprem/data-platform" },
+    { sev: "High", title: "Athena federation connectors don't run on Trino",
+      issue: "The Java Lambda connectors, including Databricks pushdown and spill, can't be reused.",
+      mit: "Use Trino's built-in connectors (PostgreSQL, MySQL, SQL Server, Oracle, Redshift, Snowflake, Delta Lake). Databricks needs a custom plugin or JDBC-only support. Deliver in the priority order from decision 5.", phase: "Phase 6 · onprem/data-platform" },
+    { sev: "High", title: "Neptune splits into two engines",
+      issue: "SPARQL goes to Fuseki and openCypher to Neo4j CE or AGE. neptune.algo.*, vectors.topK, the bulk loader and IAM auth all need rewrites.",
+      mit: "Keep vectors in OpenSearch. graphrag-lexical-graph 3.21.0 already ships Neo4j, OpenSearch and pgvector stores (checked in .venv); AGE would need a custom store. Don't use FalkorDB or Memgraph, which aren't OSI-licensed.", phase: "Phase 5 · onprem/graph-stores" },
+    { sev: "High", title: "Model quality and cost",
+      issue: "Prompts assume Claude features: effort, thinking, prompt caching and the content-filter stop reason. Changing embedding models changes dimensions, and self-hosting needs GPUs.",
+      mit: "Add a feature-mapping layer and gate cutover on an evaluation harness. Run a re-embed job per namespace. LiteLLM can point at an approved external API while GPUs are sized.", phase: "Phase 4 · onprem/ai-backends" },
+    { sev: "Medium", title: "Lambda-only packages",
+      issue: "control-plane, sources, metric-service and data-layer only run as Lambdas today.",
+      mit: "Use one shared HTTP adapter that produces the API Gateway event shape. Generate ingress routes from the Smithy OpenAPI source used by infra/lib/api-routes.ts.", phase: "Phase 3 · onprem/compute" },
+    { sev: "Medium", title: "Step Functions logic lives in CDK ASL",
+      issue: "Retries, run-fencing and conditional DynamoDB tasks live in sources-stack.ts and namespace-deletion-pipeline.ts.",
+      mit: "Treat the port as a rewrite to Temporal workflows, with parity tests for retry, fencing and conditional-write paths.", phase: "Phase 3 · onprem/workflows" },
+    { sev: "Medium", title: "License hygiene",
+      issue: "MinIO community is AGPL and ships source only; HashiCorp Vault and Terraform are BSL; Neo4j CE is GPLv3; Grafana, Loki and Tempo are AGPL-3.0.",
+      mit: "Run every pick through scripts/supply_chain/licenses.py and get legal sign-off on the GPL and AGPL components before Phase 7 packaging.", phase: "All phases" },
+    { sev: "Medium", title: "Test surface",
+      issue: "Unit tests rely on moto, which can't cover the on-prem paths.",
+      mit: "Add testcontainers integration tests for Postgres, Fuseki, OpenSearch, Trino and RabbitMQ, plus e2e tests on k3d/kind.", phase: "Phases 2–7" },
+    { sev: "Low", title: "Dev and CI tooling stays AWS-only",
+      issue: "The securityagent scan and AI PR review depend on AWS.",
+      mit: "Out of scope; these tools keep running against AWS.", phase: "Out of scope" },
+  ];
+
+  const PHASES = [
+    { n: 0, title: "Review and seams", branches: ["onprem/base"], body: "This review page, the COA_PLATFORM setting and provider factories, and a local k3d/kind dev cluster." },
+    { n: 1, title: "Foundation Helm charts", branches: ["onprem/deploy"], body: "CloudNativePG, object store, OpenBao, Keycloak, OpenSearch, Fuseki, property graph, Temporal, RabbitMQ, LiteLLM, Trino, OpenMetadata, observability." },
+    { n: 2, title: "Platform adapters in libs/common", branches: ["onprem/pg-dao", "onprem/platform-adapters"], body: "PostgresDAO plus expression translator; S3 endpoint, secrets, config, message bus, OpenSearch auth, outbox." },
+    { n: 3, title: "Compute", branches: ["onprem/compute", "onprem/workflows"], body: "HTTP adapter for Lambda handlers, Temporal workflows for the 5 pipelines, K8s Jobs, Deployments for AgentCore, PostgreSQL session store." },
+    { n: 4, title: "AI", branches: ["onprem/ai-backends"], body: "LiteLLM LLM and embedding clients, Strands provider, guardrails, OCR, re-embed job, evaluation harness." },
+    { n: 5, title: "Graph", branches: ["onprem/graph-stores"], body: "Fuseki and property-graph stores, graphrag configuration, loader replacement." },
+    { n: 6, title: "Data platform", branches: ["onprem/data-platform"], body: "Trino executor, catalog, OPA/Ranger access control, OpenMetadata MetadataStoreClient, connectors in priority order." },
+    { n: 7, title: "Packaging and docs", branches: ["onprem/app-chart"], body: "Per-service charts plus an umbrella chart, air-gapped mirroring via Harbor, an on-prem guide in external-docs/content/, e2e tests." },
+  ];
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const licClass = { permissive: "green", weak: "grey", strong: "amber" };
+  const effClass = { High: "sev-high", Medium: "sev-med", Low: "sev-low" };
+
+  // Mapping table
+  const body = document.getElementById("map-body");
+  MAPPING.forEach((r, i) => { r.id = "M-" + String(i + 1).padStart(2, "0"); });
+  const catSel = document.getElementById("f-cat");
+  [...new Set(MAPPING.map((r) => r.area))].forEach((a) => catSel.add(new Option(a, a)));
+
+  function renderMapping() {
+    const q = document.getElementById("f-search").value.trim().toLowerCase();
+    const cat = catSel.value;
+    const eff = document.getElementById("f-eff").value;
+    const lic = document.getElementById("f-lic").value;
+    const rows = MAPPING.filter((r) => {
+      if (cat && r.area !== cat) return false;
+      if (eff && r.eff !== eff) return false;
+      if (lic === "permissive" && !r.lic.every(([, k]) => k === "permissive")) return false;
+      if (lic && lic !== "permissive" && !r.lic.some(([, k]) => k === lic)) return false;
+      if (q && ![r.id, r.area, r.aws, r.oss, r.note, ...r.seam, ...r.lic.map((l) => l[0])].join(" ").toLowerCase().includes(q)) return false;
+      return true;
+    });
+    body.innerHTML = rows.length ? rows.map((r) => `
+      <tr id="${r.id.toLowerCase()}">
+        <td data-label="ID" class="row-id">${r.id}</td>
+        <td data-label="Area">${esc(r.area)}</td>
+        <td data-label="AWS service"><strong>${esc(r.aws)}</strong></td>
+        <td data-label="OSS replacement">${esc(r.oss)}</td>
+        <td data-label="License"><div class="lic-cell">${r.lic.map(([t, k]) => `<span class="badge ${t.startsWith("⚑") ? "red" : licClass[k]}">${esc(t)}</span>`).join("")}</div></td>
+        <td data-label="Effort"><span class="badge ${effClass[r.eff]}">${r.eff}</span></td>
+        <td data-label="Code seam"><div class="seam-cell">${r.seam.map((s) => `<span><code>${esc(s)}</code></span>`).join("")}${r.note ? `<span class="note">${esc(r.note)}</span>` : ""}${!r.seam.length && !r.note ? '<span class="note">Deployment only; no code seam.</span>' : ""}</div></td>
+      </tr>`).join("") : `<tr><td colspan="7" class="empty">No services match these filters.</td></tr>`;
+    document.getElementById("map-count").textContent = `Showing ${rows.length} of ${MAPPING.length} services`;
+  }
+  ["f-search", "f-cat", "f-eff", "f-lic"].forEach((id) => document.getElementById(id).addEventListener("input", renderMapping));
+  renderMapping();
+
+  // Risk cards
+  const riskGrid = document.getElementById("risk-grid");
+  riskGrid.innerHTML = RISKS.map((r, i) => {
+    const id = "R-" + String(i + 1).padStart(2, "0");
+    const sc = { High: "sev-high", Medium: "sev-med", Low: "sev-low" }[r.sev];
+    return `<article class="risk" id="${id.toLowerCase()}" data-sev="${r.sev}">
+      <div class="risk-head"><span class="badge ${sc}">${r.sev}</span><span class="rid">${id}</span><span class="badge grey">${esc(r.phase)}</span></div>
+      <h3>${esc(r.title)}</h3>
+      <dl>
+        <div><dt>Issue</dt><dd>${esc(r.issue)}</dd></div>
+        <div class="mitigation"><dt>Mitigation</dt><dd>${esc(r.mit)}</dd></div>
+      </dl>
+    </article>`;
+  }).join("");
+  document.querySelectorAll("[data-sev-filter]").forEach((chip) => chip.addEventListener("click", () => {
+    const f = chip.dataset.sevFilter;
+    document.querySelectorAll("[data-sev-filter]").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+    riskGrid.querySelectorAll(".risk").forEach((card) => { card.hidden = f !== "all" && card.dataset.sev !== f; });
+  }));
+
+  // Phase cards
+  document.getElementById("phase-list").innerHTML = PHASES.map((p) => `
+    <article class="phase" id="phase-${p.n}">
+      <div class="phase-head"><h3>Phase ${p.n}: ${esc(p.title)}</h3><span class="badge ${p.n === 0 ? "blue" : "grey"}">${p.n === 0 ? "Seams first" : "Parallel"}</span></div>
+      <div class="branches">${p.branches.map((b) => `<code>${b}</code>`).join("")}</div>
+      <p class="small">${esc(p.body)}</p>
+    </article>`).join("");
+
+  // Decision forms
+  const connectorOrder = [];
+  const connForm = document.getElementById("q-connectors");
+  function renderConnectorOrder() {
+    connForm.querySelectorAll(".connector").forEach((lab) => {
+      const v = lab.querySelector("input").value;
+      const idx = connectorOrder.indexOf(v);
+      lab.querySelector(".rank").textContent = idx >= 0 ? "#" + (idx + 1) : "";
+    });
+    document.getElementById("connector-order").innerHTML = connectorOrder.length
+      ? "<strong>Priority order:</strong> " + connectorOrder.map((v, i) => `${i + 1}. ${esc(v)}`).join(" · ")
+      : '<span class="muted">Priority order: none selected yet.</span>';
+  }
+  connForm.querySelectorAll('input[name="connector"]').forEach((cb) => cb.addEventListener("change", () => {
+    const i = connectorOrder.indexOf(cb.value);
+    if (cb.checked && i < 0) connectorOrder.push(cb.value);
+    if (!cb.checked && i >= 0) connectorOrder.splice(i, 1);
+    renderConnectorOrder();
+  }));
+
+  function setState(form, state, text) {
+    const pill = form.querySelector(".state");
+    pill.dataset.state = state;
+    pill.textContent = text;
+  }
+
+  function currentAnswer(form) {
+    const key = form.dataset.lavishQuestion;
+    if (key === "trino-connectors") return connectorOrder.length ? connectorOrder.slice() : null;
+    const fd = new FormData(form);
+    let choice = fd.get(key);
+    if (choice === "Other") {
+      const other = (fd.get("object-store-other") || "").trim();
+      choice = other ? "Other: " + other : "Other (unspecified)";
+    }
+    return choice;
+  }
+
+  document.querySelectorAll("form.q").forEach((form) => {
+    const onEdit = () => {
+      const ans = currentAnswer(form);
+      if (!ans) return setState(form, "none", "Not selected");
+      setState(form, "selected", "Selected, not queued: " + (Array.isArray(ans) ? ans.length + " connectors" : ans));
+    };
+    form.addEventListener("input", onEdit);
+    form.addEventListener("change", onEdit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const ans = currentAnswer(form);
+      const key = form.dataset.lavishQuestion;
+      const label = form.dataset.qLabel;
+      if (!ans) return setState(form, "none", "Pick an option first");
+      const notes = (new FormData(form).get("notes") || "").trim();
+      const answerText = Array.isArray(ans) ? ans.map((v, i) => `${i + 1}. ${v}`).join(", ") : ans;
+      const prompt = `On-prem plan decision — ${label}: ${answerText}.` + (notes ? ` Notes: ${notes}` : "") +
+        " Update the plan and this review page to reflect this decision (remove it from open decisions, adjust the mapping, risks and phases).";
+      if (window.lavish?.queuePrompt) {
+        window.lavish.queuePrompt(prompt, {
+          tag: "decision",
+          text: `${label}: ${answerText}`,
+          element: form,
+          queueKey: key,
+          data: { question: key, answer: ans, notes },
+        });
+        setState(form, "queued", "Queued: " + (Array.isArray(ans) ? ans.length + " connectors" : ans));
+      } else {
+        setState(form, "selected", "Lavish not connected — use Copy all answers");
+      }
+    });
+  });
+</script>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.15.0/dist/mermaid.esm.min.mjs";
+
+  // Render Mermaid in a theme that matches the artifact page, and re-render when
+  // the viewer flips the page theme - Mermaid never restyles an already-rendered
+  // SVG on its own, so a fixed theme clashes in either light or dark mode.
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+  // Normalize any CSS color the browser produces (rgb, oklch, hsl, named, ...)
+  // to [r, g, b, a] bytes via a 1x1 canvas, so parsing never breaks on modern
+  // color syntaxes like DaisyUI's oklch() values.
+  const paint = document.createElement("canvas").getContext("2d");
+  function toRgba(color) {
+    paint.clearRect(0, 0, 1, 1);
+    paint.fillStyle = "#000";
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, 1, 1);
+    return paint.getImageData(0, 0, 1, 1).data;
+  }
+
+  function compositeRgba(foreground, background) {
+    const foregroundAlpha = foreground[3] / 255;
+    const backgroundAlpha = background[3] / 255;
+    const alpha = foregroundAlpha + backgroundAlpha * (1 - foregroundAlpha);
+    if (alpha === 0) return [0, 0, 0, 0];
+    return [
+      (foreground[0] * foregroundAlpha + background[0] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+      (foreground[1] * foregroundAlpha + background[1] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+      (foreground[2] * foregroundAlpha + background[2] * backgroundAlpha * (1 - foregroundAlpha)) / alpha,
+      alpha * 255,
+    ];
+  }
+
+  function pageIsDark() {
+    // Trust the actually-rendered page background so this works with any theming
+    // mechanism: prefers-color-scheme, a data-theme attribute, or plain CSS.
+    const root = document.documentElement;
+    const rootBackground = toRgba(getComputedStyle(root).backgroundColor);
+    const bodyBackground = document.body ? toRgba(getComputedStyle(document.body).backgroundColor) : [0, 0, 0, 0];
+    const [r, g, b, a] = compositeRgba(bodyBackground, rootBackground);
+    if (a > 0) {
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+    }
+    const colorScheme = getComputedStyle(root).colorScheme;
+    if (colorScheme.includes("dark") && !colorScheme.includes("light")) return true;
+    if (colorScheme.includes("light") && !colorScheme.includes("dark")) return false;
+    return darkQuery.matches;
+  }
+
+  const diagrams = [...document.querySelectorAll(".mermaid")].map((el) => ({ el, src: el.innerHTML }));
+  let applied;
+  let rendering = false;
+  let queued = false;
+  function queueRender() {
+    queued = true;
+    if (rendering) return;
+    void render();
+  }
+  async function render() {
+    rendering = true;
+    try {
+      while (queued) {
+        queued = false;
+        const theme = pageIsDark() ? "dark" : "default";
+        if (theme === applied) continue;
+        mermaid.initialize({ startOnLoad: false, theme, securityLevel: "strict" });
+        for (const { el, src } of diagrams) {
+          el.removeAttribute("data-processed");
+          el.innerHTML = src;
+        }
+        try {
+          await mermaid.run({ nodes: diagrams.map((d) => d.el) });
+        } catch (error) {
+          console.error("Mermaid diagram render failed:", error);
+          return;
+        }
+        applied = theme;
+      }
+    } finally {
+      rendering = false;
+      if (queued) queueRender();
+    }
+  }
+
+  // First render once stylesheets are applied (no wrong-theme flash), then keep
+  // the diagrams in sync with page-theme toggles and OS light/dark changes.
+  if (document.readyState === "complete") queueRender();
+  else window.addEventListener("load", queueRender, { once: true });
+  const themeObserver = new MutationObserver(queueRender);
+  for (const el of [document.documentElement, document.body]) {
+    if (!el) continue;
+    themeObserver.observe(el, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class", "style"],
+    });
+  }
+  document.addEventListener("change", queueRender, true);
+  document.addEventListener(
+    "transitionend",
+    ({ propertyName }) => {
+      if (propertyName === "background-color") queueRender();
+    },
+    true,
+  );
+  darkQuery.addEventListener("change", queueRender);
+</script>
+</body>
+</html>
