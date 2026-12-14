@@ -18,6 +18,7 @@ from coa_common.authnz_types import PrincipalType, ResourceType
 from coa_common.dao import DatastoreDAO, QueryParams
 from coa_common.language_tags import DEFAULT_LANGUAGE, canonicalize_language_tag
 from coa_common.metadata_store import MetadataStoreClient, MetadataStoreError
+from coa_common.platform import is_onprem
 from coa_control_plane_server.models.create_namespace_request_content import CreateNamespaceRequestContent
 from coa_control_plane_server.models.namespace_detail import NamespaceDetail
 from coa_control_plane_server.models.namespace_status import NamespaceStatus
@@ -98,7 +99,10 @@ class NamespaceService:
         # fail namespace creation loudly and roll back the half-created project
         # rather than leave a permanently scan-broken namespace behind.
         try:
-            self._add_service_role_memberships(project.project_id)
+            if is_onprem():
+                logger.info("service_role_memberships_skipped", reason="no DataZone project roles on onprem")
+            else:
+                self._add_service_role_memberships(project.project_id)
         except MetadataStoreError:
             logger.error(
                 "service_role_membership_failed",
@@ -112,7 +116,12 @@ class NamespaceService:
         # `_create_athena_workgroup` returns None if the workgroup could not
         # be confirmed to exist in Athena (e.g., SSM param missing); in that
         # case we do not persist a stale workgroup name in DDB.
-        workgroup_name = self._create_athena_workgroup(namespace_id)
+        if is_onprem():
+            # Trino's OPA policy scopes each namespace on onprem; there is no workgroup.
+            logger.info("athena_workgroup_skipped", namespace_id=namespace_id, reason="no Athena on onprem")
+            workgroup_name = None
+        else:
+            workgroup_name = self._create_athena_workgroup(namespace_id)
 
         # Step 3: Write namespace record, roles, mappings, and confirm reservation.
         self._finalize(namespace_id, request, language, project.project_id, workgroup_name, now)

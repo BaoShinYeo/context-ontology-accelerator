@@ -583,7 +583,8 @@ keycloak:
 
 # ---------------------------------------------------------------------------
 # Bootstrap (post-install/post-upgrade hook): buckets, OpenSearch indices,
-# OpenBao mount/policy/role, Temporal namespace, RabbitMQ queues + DLQs.
+# OpenBao mount/policy/role, Temporal namespace, built-in roles and group
+# grants, RabbitMQ queues + DLQs.
 # ---------------------------------------------------------------------------
 bootstrap:
   enabled: true
@@ -606,6 +607,9 @@ bootstrap:
   temporal:
     enabled: true
     retention: 72h
+  # Built-in roles and keycloak.realm.claimsMappings grants (control-plane image).
+  authorization:
+    enabled: true
   rabbitmq:
     enabled: true
     managementUrl: 'http://coa-rabbitmq.{{ include "coa.fns" . }}.svc:15672'

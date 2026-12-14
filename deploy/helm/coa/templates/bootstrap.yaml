@@ -150,6 +150,23 @@ spec:
               fi
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
         {{- end }}
+        {{- if $b.authorization.enabled }}
+        # Built-in roles and IdP group mappings (the AWS authnz stack's seed rows).
+        - name: authz-seed
+          image: {{ include "coa.image" (dict "root" . "image" (index .Values.components "control-plane").image) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          command: [python, -m, coa_control_plane.authorization.seed]
+          envFrom:
+            - configMapRef:
+                name: {{ include "coa.configMapName" . }}-env
+          env:
+            - { name: COA_PLATFORM, value: {{ .Values.env.COA_PLATFORM | quote }} }
+            - { name: HOME, value: /tmp }
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "COA_PG_DSN" "secret" $secret) | nindent 12 }}
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+        {{- end }}
         {{- if $b.rabbitmq.enabled }}
         - name: rabbitmq
           image: {{ .Values.global.toolImages.curl }}

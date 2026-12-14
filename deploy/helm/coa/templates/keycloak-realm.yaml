@@ -63,6 +63,8 @@
 {{- $_ := set $realm "users" (list (dict
   "username" $k.initialAdmin.username
   "email" $k.initialAdmin.username
+  "firstName" "COA"
+  "lastName" "Admin"
   "emailVerified" true
   "enabled" true
   "groups" (list "/Admin")
