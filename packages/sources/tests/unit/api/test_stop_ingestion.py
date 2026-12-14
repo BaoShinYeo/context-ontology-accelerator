@@ -92,7 +92,7 @@ def env():
             BillingMode="PAY_PER_REQUEST",
         )
         sh = _sh_module()
-        dao = sh.DynamoDBDAO(_TABLE, region="us-east-1")
+        dao = sh.build_dao(_TABLE, region="us-east-1")
         sfn = MagicMock()
         sfn.start_execution.return_value = {"executionArn": "arn:cleanup"}
         with (

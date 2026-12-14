@@ -81,12 +81,19 @@ def _is_retryable_conflict(status_code: int, body: str) -> bool:
 class ContextManagerClient:
     """Async HTTP client for invoking the Context Manager via AgentCore."""
 
-    def __init__(self, runtime_arn: str, region: str):
-        """Initialize the client and build the AgentCore invocation URL."""
-        encoded_arn = quote(runtime_arn, safe="")
-        self._url = (
-            f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{encoded_arn}/invocations?qualifier=DEFAULT"
-        )
+    def __init__(self, runtime_arn: str = "", region: str = "", *, url: str | None = None):
+        """Initialize the client and build the AgentCore invocation URL.
+
+        ``url`` targets a Context Manager served as a plain HTTP service (on-prem)
+        instead: no AgentCore runtime session header is sent.
+        """
+        self._agentcore = url is None
+        if url is None:
+            encoded_arn = quote(runtime_arn, safe="")
+            url = (
+                f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{encoded_arn}/invocations?qualifier=DEFAULT"
+            )
+        self._url = url
         # Fast connect timeout, long read budget (the CM does full tiered
         # resolution). No retry here: the CM retries its own dependencies, so
         # retrying the whole invocation would stack retries across layers.
@@ -102,6 +109,7 @@ class ContextManagerClient:
             "cm_client_initialized",
             runtime_arn=runtime_arn,
             region=region,
+            url=None if self._agentcore else self._url,
         )
 
     async def invoke(self, payload: dict, bearer_token: str, *, runtime_session_id: str | None = None) -> dict:
@@ -119,7 +127,7 @@ class ContextManagerClient:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {bearer_token}",
         }
-        if runtime_session_id:
+        if runtime_session_id and self._agentcore:
             headers[RUNTIME_SESSION_HEADER] = runtime_session_id
         # One attempt per delay, plus a final attempt after the last delay (None: no retry left).
         for delay_s in (*_CONFLICT_RETRY_DELAYS_S, None):

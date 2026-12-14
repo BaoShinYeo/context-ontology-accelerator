@@ -19,6 +19,7 @@ import logging
 import os
 from typing import Any
 
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.language_tags import (
     DEFAULT_LANGUAGE,
     canonicalize_language_tag,
@@ -83,7 +84,7 @@ def resolve_namespace_language(namespace: str, config: dict[str, Any]) -> str:
     from coa_common import resolve_namespace_id
 
     region = config.get("smus_region") or os.environ.get("AWS_REGION", "us-east-1")
-    table = boto3.resource("dynamodb", region_name=region).Table(table_name)
+    table = (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=region)).Table(table_name)
     try:
         namespace_id = resolve_namespace_id(namespace, table)
     except ValueError as e:

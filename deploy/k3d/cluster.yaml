@@ -1,0 +1,27 @@
+# Local on-prem dev cluster: `scripts/onprem/dev-up.sh` (or `make onprem-dev-up`).
+# k3d config reference: https://k3d.io/stable/usage/configfile/
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: coa-dev
+servers: 1
+agents: 2
+ports:
+  # Gateway / ingress controller -> http://*.coa.localhost:8080 on the host.
+  - port: 8080:80
+    nodeFilters: [loadbalancer]
+  - port: 8443:443
+    nodeFilters: [loadbalancer]
+options:
+  k3d:
+    wait: true
+    timeout: 300s
+  k3s:
+    extraArgs:
+      # The foundation chart brings its own gateway (Envoy Gateway) and
+      # ingress-nginx; k3s's bundled Traefik would fight them for :80/:443.
+      - arg: --disable=traefik
+        nodeFilters: [server:*]
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true

@@ -35,7 +35,7 @@ def stream_event() -> dict[str, Any]:
 
 
 class TestStreamHandler:
-    @patch("coa_control_plane.authorization.stream_handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.stream_handler.build_dao")
     def test_bumps_version_atomically(self, mock_dao_cls, env_vars, stream_event):
         from coa_control_plane.authorization.stream_handler import handler
 
@@ -52,7 +52,7 @@ class TestStreamHandler:
     def test_no_records_is_noop(self, env_vars):
         from coa_control_plane.authorization.stream_handler import handler
 
-        with patch("coa_control_plane.authorization.stream_handler.DynamoDBDAO") as mock_dao_cls:
+        with patch("coa_control_plane.authorization.stream_handler.build_dao") as mock_dao_cls:
             handler({"Records": []}, None)
             mock_dao_cls.assert_not_called()
 
@@ -64,7 +64,7 @@ class TestStreamHandler:
 
         handler({"Records": [{"eventName": "INSERT"}]}, None)
 
-    @patch("coa_control_plane.authorization.stream_handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.stream_handler.build_dao")
     def test_raises_on_dynamodb_error(self, mock_dao_cls, env_vars, stream_event):
         from coa_control_plane.authorization.stream_handler import handler
 

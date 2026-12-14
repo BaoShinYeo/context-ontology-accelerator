@@ -16,6 +16,10 @@ dependencies = [
     "botocore>=1.35.0",
 ]
 
+[project.optional-dependencies]
+# On-prem profile: coa_control_plane.http_app serves the API Lambdas over HTTP.
+onprem = ["coa-common[onprem]"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

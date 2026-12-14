@@ -15,6 +15,11 @@ The client is transport-pluggable:
   body elsewhere (e.g. the serve AgentCore search-proxy Lambda). Search/count
   only; write/index-admin ops raise. Used by the serve retrieval tiers.
 
+The direct client authenticates per ``COA_OPENSEARCH_AUTH`` (``sigv4`` for AOSS,
+the AWS default; ``basic`` — the onprem default — or ``none`` for self-hosted
+OpenSearch). On onprem :meth:`AossVectorClient.delete_by_term` uses
+``_delete_by_query``, which AOSS lacks.
+
 Filtering is always server-side: :meth:`knn_search` and :meth:`count` build a
 ``bool``/``filter`` from the given ``term``/``exists`` clauses and push it into
 the k-NN query (or a plain count query).
@@ -26,13 +31,15 @@ import logging
 import os
 import time
 from collections.abc import Callable, Sequence
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict, cast
+from urllib.parse import urlsplit
 
 import boto3
 from opensearchpy import AWSV4SignerAuth, OpenSearch, RequestsHttpConnection
 from opensearchpy.exceptions import RequestError
 
 from coa_common.opensearch.retry import bulk_with_retry, oss_retry
+from coa_common.platform import is_onprem
 
 
 class _TransportRetryOptions(TypedDict, total=False):
@@ -42,6 +49,13 @@ class _TransportRetryOptions(TypedDict, total=False):
 log = logging.getLogger(__name__)
 
 _AOSS_SERVICE = "aoss"  # OpenSearch Serverless — NOT "es"
+
+AuthMode = Literal["sigv4", "basic", "none"]
+_AUTH_MODES: tuple[AuthMode, ...] = ("sigv4", "basic", "none")
+OPENSEARCH_AUTH_ENV = "COA_OPENSEARCH_AUTH"
+OPENSEARCH_USERNAME_ENV = "COA_OPENSEARCH_USERNAME"
+OPENSEARCH_PASSWORD_ENV = "COA_OPENSEARCH_PASSWORD"
+OPENSEARCH_VERIFY_CERTS_ENV = "COA_OPENSEARCH_VERIFY_CERTS"
 
 # ``delete_by_term`` re-verifies to zero against AOSS's eventually-consistent
 # search (search lags the index, so an empty *search* page is NOT proof the
@@ -277,6 +291,38 @@ class _RetryingClient:
         return _wrapped
 
 
+def opensearch_auth_mode() -> AuthMode:
+    """``COA_OPENSEARCH_AUTH``, defaulting to ``sigv4`` on AWS and ``basic`` on onprem."""
+    raw = os.environ.get(OPENSEARCH_AUTH_ENV, "").strip().lower()
+    if not raw:
+        return "basic" if is_onprem() else "sigv4"
+    if raw not in _AUTH_MODES:
+        raise ValueError(f"{OPENSEARCH_AUTH_ENV}={raw!r} is not one of: {', '.join(_AUTH_MODES)}")
+    return cast(AuthMode, raw)
+
+
+def _pool_maxsize() -> int:
+    # Size to the WIDEST inducer ThreadPoolExecutor that shares this client so
+    # it doesn't exhaust the default maxsize=10 pool ("Connection pool is full,
+    # discarding connection"). Both induction passes hit the same client: the
+    # first-pass grounding recall fans out INDUCER_GROUNDING_WORKERS-wide
+    # (default 24) and the second-pass column match INDUCER_COLUMN_MATCH_WORKERS
+    # (default 16). Sizing only to the column-match width starved the wider
+    # grounding pass.
+    return max(
+        int(os.getenv("INDUCER_COLUMN_MATCH_WORKERS", "16")),
+        int(os.getenv("INDUCER_GROUNDING_WORKERS", "24")),
+        10,
+    )
+
+
+def _build_client(endpoint: str, region: str, timeout: float, max_retries: int | None) -> OpenSearch:
+    mode = opensearch_auth_mode()
+    if mode == "sigv4":
+        return _build_signed_client(endpoint, region, timeout, max_retries)
+    return _build_unsigned_client(endpoint, mode, timeout, max_retries)
+
+
 def _build_signed_client(endpoint: str, region: str, timeout: float, max_retries: int | None) -> OpenSearch:
     host = endpoint.replace("https://", "").replace("http://", "").rstrip("/")
     credentials = boto3.Session().get_credentials()
@@ -295,18 +341,39 @@ def _build_signed_client(endpoint: str, region: str, timeout: float, max_retries
         verify_certs=True,
         connection_class=RequestsHttpConnection,
         timeout=timeout,
-        # Size to the WIDEST inducer ThreadPoolExecutor that shares this client so
-        # it doesn't exhaust the default maxsize=10 pool ("Connection pool is full,
-        # discarding connection"). Both induction passes hit the same client: the
-        # first-pass grounding recall fans out INDUCER_GROUNDING_WORKERS-wide
-        # (default 24) and the second-pass column match INDUCER_COLUMN_MATCH_WORKERS
-        # (default 16). Sizing only to the column-match width starved the wider
-        # grounding pass.
-        pool_maxsize=max(
-            int(os.getenv("INDUCER_COLUMN_MATCH_WORKERS", "16")),
-            int(os.getenv("INDUCER_GROUNDING_WORKERS", "24")),
-            10,
-        ),
+        pool_maxsize=_pool_maxsize(),
+    )
+
+
+def _build_unsigned_client(endpoint: str, mode: AuthMode, timeout: float, max_retries: int | None) -> OpenSearch:
+    """Self-hosted OpenSearch with HTTP basic auth or none.
+
+    TLS follows the endpoint scheme (no scheme means https); the port defaults
+    to the scheme's. ``COA_OPENSEARCH_VERIFY_CERTS`` (default true) applies to
+    https only.
+    """
+    parsed = urlsplit(endpoint if "://" in endpoint else f"https://{endpoint}")
+    use_ssl = parsed.scheme == "https"
+    http_auth: tuple[str, str] | None = None
+    if mode == "basic":
+        username = os.environ.get(OPENSEARCH_USERNAME_ENV, "")
+        password = os.environ.get(OPENSEARCH_PASSWORD_ENV, "")
+        if not username or not password:
+            raise RuntimeError(
+                f"{OPENSEARCH_AUTH_ENV}=basic needs {OPENSEARCH_USERNAME_ENV} and {OPENSEARCH_PASSWORD_ENV}"
+            )
+        http_auth = (username, password)
+    verify = os.environ.get(OPENSEARCH_VERIFY_CERTS_ENV, "true").strip().lower() not in ("false", "0", "no")
+    transport_retries: _TransportRetryOptions = {} if max_retries is None else {"max_retries": max_retries}
+    return OpenSearch(
+        **transport_retries,
+        hosts=[{"host": parsed.hostname, "port": parsed.port or (443 if use_ssl else 80)}],
+        http_auth=http_auth,
+        use_ssl=use_ssl,
+        verify_certs=use_ssl and verify,
+        connection_class=RequestsHttpConnection,
+        timeout=timeout,
+        pool_maxsize=_pool_maxsize(),
     )
 
 
@@ -363,7 +430,7 @@ class AossVectorClient:
             if not self.endpoint:
                 raise RuntimeError("AOSS endpoint not set — configure the collection endpoint")
             self._client = _RetryingClient(
-                _build_signed_client(self.endpoint, self.region, self.timeout, self.max_retries), self.max_retries
+                _build_client(self.endpoint, self.region, self.timeout, self.max_retries), self.max_retries
             )
         return self._client
 
@@ -599,6 +666,8 @@ class AossVectorClient:
         else:
             query = primary
             count_filters = [primary]
+        if is_onprem():
+            return self._delete_by_query(c, index, query)
         deleted = 0
         failed = 0
         last_error: Exception | None = None
@@ -661,6 +730,26 @@ class AossVectorClient:
                 )
 
             time.sleep(_DELETE_VERIFY_POLL_S)
+
+    def _delete_by_query(self, c: Any, index: str, query: dict[str, Any]) -> int:
+        """Self-hosted OpenSearch path of :meth:`delete_by_term`: one refreshed ``_delete_by_query``."""
+        try:
+            resp = c.delete_by_query(index=index, body={"query": query}, refresh=True, conflicts="proceed")
+        except Exception as e:
+            if _is_index_not_found(e):
+                return 0
+            raise
+        deleted = int(resp.get("deleted", 0))
+        failures = resp.get("failures") or []
+        if failures or resp.get("timed_out"):
+            raise DeleteIncompleteError(
+                f"_delete_by_query on {index!r} deleted {deleted} document(s) but reported "
+                f"{len(failures)} failure(s){' and timed out' if resp.get('timed_out') else ''}",
+                deleted=deleted,
+                remaining=None,
+                failed=len(failures),
+            )
+        return deleted
 
     # ── reads (direct or proxy) ─────────────────────────────────────────
 

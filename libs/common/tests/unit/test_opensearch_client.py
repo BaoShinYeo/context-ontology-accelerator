@@ -930,3 +930,121 @@ def test_knn_filter_unsupported_recognises_the_nmslib_refusal(text, unsupported)
     from coa_common.opensearch import knn_filter_unsupported
 
     assert knn_filter_unsupported(text) is unsupported
+
+
+# ── auth modes / onprem ─────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def clean_os_env(monkeypatch):
+    for name in (
+        "COA_PLATFORM",
+        "COA_OPENSEARCH_AUTH",
+        "COA_OPENSEARCH_USERNAME",
+        "COA_OPENSEARCH_PASSWORD",
+        "COA_OPENSEARCH_VERIFY_CERTS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+class TestAuthModes:
+    @pytest.mark.parametrize(("platform", "expected"), [(None, "sigv4"), ("aws", "sigv4"), ("onprem", "basic")])
+    def test_default_mode_per_platform(self, clean_os_env, monkeypatch, platform, expected):
+        if platform:
+            monkeypatch.setenv("COA_PLATFORM", platform)
+        assert client_mod.opensearch_auth_mode() == expected
+
+    def test_explicit_mode_and_validation(self, clean_os_env, monkeypatch):
+        monkeypatch.setenv("COA_OPENSEARCH_AUTH", " NONE ")
+        assert client_mod.opensearch_auth_mode() == "none"
+        monkeypatch.setenv("COA_OPENSEARCH_AUTH", "iam")
+        with pytest.raises(ValueError, match="COA_OPENSEARCH_AUTH"):
+            client_mod.opensearch_auth_mode()
+
+    def test_aws_default_builds_the_signed_client(self, clean_os_env):
+        with patch.object(client_mod, "_build_signed_client") as signed:
+            AossVectorClient(endpoint="https://x.aoss.us-west-2.on.aws", region="us-west-2", timeout=5)._c()
+        signed.assert_called_once_with("https://x.aoss.us-west-2.on.aws", "us-west-2", 5, None)
+
+    def test_basic_auth_over_https(self, clean_os_env, monkeypatch):
+        monkeypatch.setenv("COA_PLATFORM", "onprem")
+        monkeypatch.setenv("COA_OPENSEARCH_USERNAME", "admin")
+        monkeypatch.setenv("COA_OPENSEARCH_PASSWORD", "s3cret")
+        monkeypatch.setenv("COA_OPENSEARCH_VERIFY_CERTS", "false")
+        with (
+            patch.object(client_mod, "OpenSearch") as opensearch,
+            patch.object(client_mod.boto3, "Session") as session,
+        ):
+            AossVectorClient(endpoint="https://opensearch.coa.svc:9200", max_retries=2)._c()
+        session.assert_not_called()
+        kwargs = opensearch.call_args.kwargs
+        assert kwargs["hosts"] == [{"host": "opensearch.coa.svc", "port": 9200}]
+        assert kwargs["http_auth"] == ("admin", "s3cret")
+        assert kwargs["use_ssl"] is True
+        assert kwargs["verify_certs"] is False
+        assert kwargs["max_retries"] == 2
+
+    def test_basic_requires_credentials(self, clean_os_env, monkeypatch):
+        monkeypatch.setenv("COA_PLATFORM", "onprem")
+        with pytest.raises(RuntimeError, match="COA_OPENSEARCH_USERNAME"):
+            AossVectorClient(endpoint="https://os:9200")._c()
+
+    @pytest.mark.parametrize(
+        ("endpoint", "host", "port", "ssl"),
+        [
+            ("http://opensearch:9200", "opensearch", 9200, False),
+            ("http://opensearch", "opensearch", 80, False),
+            ("opensearch.local", "opensearch.local", 443, True),
+        ],
+    )
+    def test_none_auth_follows_scheme(self, clean_os_env, monkeypatch, endpoint, host, port, ssl):
+        monkeypatch.setenv("COA_OPENSEARCH_AUTH", "none")
+        with patch.object(client_mod, "OpenSearch") as opensearch:
+            AossVectorClient(endpoint=endpoint)._c()
+        kwargs = opensearch.call_args.kwargs
+        assert kwargs["hosts"] == [{"host": host, "port": port}]
+        assert kwargs["http_auth"] is None
+        assert kwargs["use_ssl"] is ssl
+        assert kwargs["verify_certs"] is ssl
+
+
+class TestOnpremDeleteByTerm:
+    def _client(self, raw: MagicMock) -> AossVectorClient:
+        c = AossVectorClient(endpoint="http://os:9200")
+        c._client = client_mod._RetryingClient(raw, max_retries=0)
+        return c
+
+    def test_uses_delete_by_query(self, clean_os_env, monkeypatch):
+        monkeypatch.setenv("COA_PLATFORM", "onprem")
+        raw = MagicMock()
+        raw.delete_by_query.return_value = {"deleted": 3, "failures": []}
+        c = self._client(raw)
+        assert c.delete_by_term("idx", "entity_uri", ["a", "b", "a"], and_filters=[{"term": {"ontology_id": "o"}}]) == 3
+        raw.delete_by_query.assert_called_once_with(
+            index="idx",
+            body={"query": {"bool": {"must": [{"terms": {"entity_uri": ["a", "b"]}}, {"term": {"ontology_id": "o"}}]}}},
+            refresh=True,
+            conflicts="proceed",
+        )
+        raw.search.assert_not_called()
+        raw.delete.assert_not_called()
+
+    def test_failures_raise(self, clean_os_env, monkeypatch):
+        monkeypatch.setenv("COA_PLATFORM", "onprem")
+        raw = MagicMock()
+        raw.delete_by_query.return_value = {"deleted": 1, "failures": [{"cause": "x"}]}
+        with pytest.raises(DeleteIncompleteError) as info:
+            self._client(raw).delete_by_term("idx", "f", "v")
+        assert (info.value.deleted, info.value.failed, info.value.remaining) == (1, 1, None)
+
+    def test_missing_index_is_zero(self, clean_os_env, monkeypatch):
+        monkeypatch.setenv("COA_PLATFORM", "onprem")
+        raw = MagicMock()
+        raw.delete_by_query.side_effect = NotFoundError(404, "index_not_found_exception")
+        assert self._client(raw).delete_by_term("idx", "f", "v") == 0
+
+    def test_aws_keeps_the_per_document_loop(self, clean_os_env):
+        raw = MagicMock()
+        raw.search.return_value = {"hits": {"hits": [], "total": {"value": 0}}}
+        assert self._client(raw).delete_by_term("idx", "f", "v") == 0
+        raw.delete_by_query.assert_not_called()

@@ -295,7 +295,7 @@ class TestCheckActiveSources:
         mock_dao = MagicMock()
         mock_dao.query.return_value = MagicMock(items=[], last_evaluated_key=None)
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_sources
 
             result = _check_active_sources("11111111-1111-4111-8111-111111111111")
@@ -309,7 +309,7 @@ class TestCheckActiveSources:
             last_evaluated_key=None,
         )
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_sources
 
             result = _check_active_sources("11111111-1111-4111-8111-111111111111")
@@ -326,7 +326,7 @@ class TestCheckActiveSources:
             last_evaluated_key=None,
         )
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_sources
 
             result = _check_active_sources("11111111-1111-4111-8111-111111111111")
@@ -337,7 +337,7 @@ class TestCheckActiveSources:
         mock_dao = MagicMock()
         mock_dao.query.return_value = MagicMock(items=[], last_evaluated_key=None)
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_sources
 
             _check_active_sources("11111111-1111-4111-8111-111111111111")
@@ -437,7 +437,7 @@ class TestCheckActiveImportJobs:
         mock_dao = MagicMock()
         mock_dao.query.return_value = MagicMock(items=[], last_evaluated_key=None)
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_import_jobs
 
             result = _check_active_import_jobs("11111111-1111-4111-8111-111111111111")
@@ -456,7 +456,7 @@ class TestCheckActiveImportJobs:
             last_evaluated_key=None,
         )
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_import_jobs
 
             result = _check_active_import_jobs("11111111-1111-4111-8111-111111111111")
@@ -470,7 +470,7 @@ class TestCheckActiveImportJobs:
             last_evaluated_key=None,
         )
 
-        with patch(f"{MODULE}.DynamoDBDAO", return_value=mock_dao):
+        with patch(f"{MODULE}.build_dao", return_value=mock_dao):
             from coa_control_plane.namespace.delete_handler import _check_active_import_jobs
 
             result = _check_active_import_jobs("11111111-1111-4111-8111-111111111111")

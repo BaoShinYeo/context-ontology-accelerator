@@ -241,7 +241,7 @@ def make_progress_monitor(*, table: str, region: str, namespace_id: str, doc_sou
         logger.debug("kg_metrics: graphrag ProgressMonitor not importable — using no-op monitor")
         return NoOpProgressMonitor()
 
-    from coa_common.dao import DynamoDBDAO
+    from coa_common.dao.factory import build_dao
 
     key = _metrics_key(namespace_id, doc_source_id)
 
@@ -254,7 +254,7 @@ def make_progress_monitor(*, table: str, region: str, namespace_id: str, doc_sou
         """
 
         def __init__(self) -> None:
-            self._dao = DynamoDBDAO(table, region=region)
+            self._dao = build_dao(table, region=region)
 
         def _add(self, field: str, count: int) -> None:
             if count <= 0:
@@ -314,9 +314,9 @@ def write_record_metadata(
     if not METRICS_ENABLED:
         return
     try:
-        from coa_common.dao import DynamoDBDAO
+        from coa_common.dao.factory import build_dao
 
-        dao = DynamoDBDAO(table, region=region)
+        dao = build_dao(table, region=region)
         fields: dict[str, Any] = {
             "recordType": "KG_BUILD_METRICS",
             "namespaceId": namespace_id,
@@ -341,9 +341,9 @@ def reset_metrics(*, table: str, region: str, namespace_id: str, doc_source_id: 
     if not METRICS_ENABLED:
         return
     try:
-        from coa_common.dao import DynamoDBDAO
+        from coa_common.dao.factory import build_dao
 
-        dao = DynamoDBDAO(table, region=region)
+        dao = build_dao(table, region=region)
         dao.delete(_metrics_key(namespace_id, doc_source_id))
     except Exception as e:  # noqa: BLE001 — best-effort
         logger.debug("kg_metrics: reset failed (non-fatal)", error=repr(e))

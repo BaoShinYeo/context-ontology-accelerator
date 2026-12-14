@@ -13,7 +13,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from coa_common.aws_config import sync_boto_config
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 
 # Partition keys where role definitions live in the Roles table.
 # GLOBAL: built-in roles seeded at deploy time (platform-admin, default, etc.)
@@ -28,7 +29,7 @@ def load_policies_for_roles(
     table_name: str,
     region: str,
     *,
-    dao: DynamoDBDAO | None = None,
+    dao: DatastoreDAO | None = None,
 ) -> str:
     """Load and concatenate Cedar policy text for the given role IDs.
 
@@ -53,7 +54,7 @@ def load_policies_for_roles(
         # server grant resolver) are on a synchronous request path. Fail fast
         # instead of inheriting the DAO's background 30-second/three-attempt
         # default.
-        dao = DynamoDBDAO(table_name, region=region, config=sync_boto_config())
+        dao = build_dao(table_name, region=region, config=sync_boto_config())
     policies = ""
 
     for role_id in role_ids:

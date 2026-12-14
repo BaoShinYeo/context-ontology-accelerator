@@ -47,12 +47,17 @@ revocation (``retryable`` False): the caller marks the source not-queryable and
 True): the caller fails closed for this attempt but leaves the source alone and
 returns a 5xx, because the next scan or request can succeed unchanged. An
 uncertainty is never resolved as "cross-account, skip".
+
+On ``COA_PLATFORM=onprem`` the same keys are read from the OpenBao secret's
+``custom_metadata`` (:mod:`coa_common.secrets`). There is no account boundary
+there, so every secret is treated as in-account and must carry the binding.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import boto3
@@ -60,6 +65,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from .aws_config import sync_boto_config
 from .constants import namespace_tag_key, parse_namespace_tag
+from .platform import is_onprem
+from .secrets import AwsSecretsManagerProvider, SecretsProviderError, get_secrets_provider
 
 logger = logging.getLogger(__name__)
 
@@ -92,14 +99,17 @@ _TRANSIENT_DESCRIBE_ERROR_CODES: frozenset[str] = frozenset(
 )
 
 
-def _is_transient_describe_error(exc: ClientError | BotoCoreError) -> bool:
+def _is_transient_describe_error(exc: ClientError | BotoCoreError | SecretsProviderError) -> bool:
     """Whether a DescribeSecret failure is a transient hiccup, not a verdict.
 
     Any ``BotoCoreError`` (connection/read timeout, endpoint resolution) is
     transient. A ``ClientError`` is transient for throttling, a 5xx, or a request
     timeout; every other code (AccessDenied, ResourceNotFound, validation) is a
-    definite, non-retryable failure.
+    definite, non-retryable failure. A :class:`SecretsProviderError` carries its
+    own classification.
     """
+    if isinstance(exc, SecretsProviderError):
+        return exc.retryable
     if not isinstance(exc, ClientError):
         return True  # BotoCoreError: network / timeout / endpoint — always transient
     response = getattr(exc, "response", None) or {}
@@ -168,9 +178,7 @@ def describe_secret_tags(secret_arn: str, region: str) -> dict[str, str]:
     Metadata only — this never calls GetSecretValue. Raises ``ClientError`` /
     ``BotoCoreError`` on failure; callers fail closed on those.
     """
-    client = boto3.client("secretsmanager", region_name=region, config=sync_boto_config())
-    described = client.describe_secret(SecretId=secret_arn)
-    return {t["Key"]: t.get("Value", "") for t in described.get("Tags", []) if "Key" in t}
+    return AwsSecretsManagerProvider(region=region).get_binding_metadata(secret_arn)
 
 
 def check_secret_namespace_binding(secret_arn: str | None, namespace_id: str) -> BindingVerdict:
@@ -184,6 +192,9 @@ def check_secret_namespace_binding(secret_arn: str | None, namespace_id: str) ->
     """
     if not secret_arn:
         return BindingVerdict(ok=True, reason="no-secret")
+
+    if is_onprem():
+        return _verdict_from_tags(lambda: get_secrets_provider().get_binding_metadata(secret_arn), namespace_id)
 
     # Fail closed on an unattributable ARN rather than treating it as
     # cross-account and skipping (defense in depth — the Smithy pattern normally
@@ -215,9 +226,14 @@ def check_secret_namespace_binding(secret_arn: str | None, namespace_id: str) ->
         return BindingVerdict(ok=True, reason="cross-account")
 
     region = arn_region(secret_arn) or AWS_REGION
+    return _verdict_from_tags(lambda: describe_secret_tags(secret_arn, region), namespace_id)
+
+
+def _verdict_from_tags(read_tags: Callable[[], dict[str, str]], namespace_id: str) -> BindingVerdict:
+    """Read the binding metadata with ``read_tags`` and decide on ``namespace_id``."""
     try:
-        tags = describe_secret_tags(secret_arn, region)
-    except (ClientError, BotoCoreError) as exc:
+        tags = read_tags()
+    except (ClientError, BotoCoreError, SecretsProviderError) as exc:
         # A failure to READ the tag is not a decision about it. A transient hiccup
         # (throttling, a 5xx, a network/endpoint timeout) is retryable and must NOT
         # be read as a revocation: the tag may well still list the namespace, so a

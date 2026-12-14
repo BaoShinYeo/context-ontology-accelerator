@@ -41,7 +41,8 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 from coa_common.constants import datasource_external_id
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.domain_models import DiscoveredMetadata, ReviewStatus
 from coa_common.metadata_store.reader import read_assets_for_datasource
 from coa_common.s3 import get_s3_client, read_file_bytes, upload_json
@@ -103,32 +104,32 @@ except ValueError:
 # to it is always exact.
 _MAX_REPORTED_FAILED_TABLES = 50
 
-_ds_dao: DynamoDBDAO | None = None
-_scan_dao: DynamoDBDAO | None = None
-_ns_dao: DynamoDBDAO | None = None
+_ds_dao: DatastoreDAO | None = None
+_scan_dao: DatastoreDAO | None = None
+_ns_dao: DatastoreDAO | None = None
 
 
-def _get_ds_dao() -> DynamoDBDAO:
+def _get_ds_dao() -> DatastoreDAO:
     global _ds_dao
     if _ds_dao is None:
-        _ds_dao = DynamoDBDAO(DATASOURCES_TABLE, region=AWS_REGION)
+        _ds_dao = build_dao(DATASOURCES_TABLE, region=AWS_REGION)
     return _ds_dao
 
 
-def _get_scan_dao() -> DynamoDBDAO:
+def _get_scan_dao() -> DatastoreDAO:
     global _scan_dao
     if _scan_dao is None:
-        _scan_dao = DynamoDBDAO(SCAN_JOBS_TABLE, region=AWS_REGION)
+        _scan_dao = build_dao(SCAN_JOBS_TABLE, region=AWS_REGION)
     return _scan_dao
 
 
-def _get_ns_dao() -> DynamoDBDAO:
+def _get_ns_dao() -> DatastoreDAO:
     global _ns_dao
     if _ns_dao is None:
         table_name = os.environ.get("NAMESPACES_TABLE", "")
         if not table_name:
             raise RuntimeError("NAMESPACES_TABLE environment variable not set")
-        _ns_dao = DynamoDBDAO(table_name, region=AWS_REGION)
+        _ns_dao = build_dao(table_name, region=AWS_REGION)
     return _ns_dao
 
 

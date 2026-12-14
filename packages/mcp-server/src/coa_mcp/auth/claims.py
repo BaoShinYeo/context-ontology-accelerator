@@ -16,6 +16,7 @@ from functools import lru_cache
 
 import structlog
 from coa_common.auth import TokenAuthorizer, build_token_authorizer
+from coa_common.platform import is_onprem
 
 logger = structlog.get_logger(__name__)
 
@@ -41,7 +42,12 @@ def _get_authorizer() -> TokenAuthorizer:
     """Build the token authorizer once per container.
 
     Missing configuration raises on first call: fail closed, never skip verification.
+    On-prem the issuer is the ``COA_OIDC_*`` one the other services verify against.
     """
+    if is_onprem():
+        from coa_common.http_authorizer import build_oidc_token_authorizer
+
+        return build_oidc_token_authorizer()
     issuer = os.environ["JWT_ISSUER_URL"]
     return build_token_authorizer(
         issuer=issuer,

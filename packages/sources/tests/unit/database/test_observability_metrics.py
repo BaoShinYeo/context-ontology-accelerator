@@ -352,7 +352,7 @@ class TestBulkReviewAcceptanceMetrics:
 
         with (
             patch(f"{_WORKER}.emit_metric") as mock_emit,
-            patch(f"{_WORKER}.DynamoDBDAO", return_value=mock_dao),
+            patch(f"{_WORKER}.build_dao", return_value=mock_dao),
         ):
             worker.process_bulk_review(
                 msg=worker.BulkReviewMessage(namespace_id=namespace_id, source_id="src-db-001", decision=decision),

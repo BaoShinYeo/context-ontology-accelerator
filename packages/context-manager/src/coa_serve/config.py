@@ -16,6 +16,7 @@ import boto3
 import structlog
 from botocore.exceptions import ClientError
 from coa_common import resolve_region, sync_boto_config
+from coa_common.runtime_config import ConfigProvider, ParameterNotFoundError, get_config_provider
 
 logger = structlog.get_logger(__name__)
 
@@ -672,6 +673,10 @@ class ConfigurationError(Exception):
     """Raised when required configuration cannot be loaded."""
 
 
+def _config_provider() -> ConfigProvider:
+    return get_config_provider(client=boto3.client("ssm", region_name=resolve_region(), config=sync_boto_config()))
+
+
 def _get_ssm_parameter(name: str, *, required: bool = False) -> str:
     """Fetch a parameter from SSM Parameter Store.
 
@@ -681,16 +686,14 @@ def _get_ssm_parameter(name: str, *, required: bool = False) -> str:
                   returning a placeholder. Set to True in non-local environments.
     """
     try:
-        region = resolve_region()
-        ssm = boto3.client("ssm", region_name=region, config=sync_boto_config())
-        return ssm.get_parameter(Name=name)["Parameter"]["Value"]
+        return _config_provider().get_parameter(name)
+    except ParameterNotFoundError as e:
+        if required:
+            raise ConfigurationError(f"Required SSM parameter not found: {name}") from e
+        logger.warning("ssm_parameter_not_found", name=name)
+        return ""
     except ClientError as e:
         error_code = e.response["Error"]["Code"]
-        if error_code == "ParameterNotFound":
-            if required:
-                raise ConfigurationError(f"Required SSM parameter not found: {name}") from e
-            logger.warning("ssm_parameter_not_found", name=name)
-            return ""
         if required:
             raise ConfigurationError(f"Failed to load SSM parameter {name}: {error_code}") from e
         logger.error("ssm_parameter_error", name=name, error_code=error_code)
@@ -719,12 +722,9 @@ def _read_ssm_parameter_strict(name: str, *, required: bool = False) -> str:
     signature; it does not change behavior — a missing parameter always maps to
     ``""`` here.
     """
-    region = resolve_region()
-    ssm = boto3.client("ssm", region_name=region, config=sync_boto_config())
+    provider = _config_provider()
     try:
-        return ssm.get_parameter(Name=name)["Parameter"]["Value"]
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "ParameterNotFound":
-            logger.warning("ssm_parameter_not_found", name=name)
-            return ""
-        raise
+        return provider.get_parameter(name)
+    except ParameterNotFoundError:
+        logger.warning("ssm_parameter_not_found", name=name)
+        return ""

@@ -327,3 +327,70 @@ class TestGetBucketTags:
         s3.get_bucket_tagging.side_effect = ClientError({"Error": {"Code": code, "Message": code}}, "GetBucketTagging")
         with pytest.raises(ClientError):
             get_bucket_tags(s3, "b")
+
+
+ONPREM_ENDPOINT = "http://minio.coa.svc:9000"
+PUBLIC_ENDPOINT = "https://s3.coa.example.com"
+
+
+@pytest.fixture
+def onprem_s3(monkeypatch, tmp_path):
+    monkeypatch.setenv("COA_PLATFORM", "onprem")
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", ONPREM_ENDPOINT)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "minio")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "minio-secret")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+    for name in ("AWS_PROFILE", "AWS_ENDPOINT_URL", "AWS_SESSION_TOKEN", "COA_S3_PUBLIC_ENDPOINT_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("COA_S3_ADDRESSING_STYLE", raising=False)
+
+
+@pytest.mark.unit
+class TestOnprem:
+    def test_round_trip_against_custom_endpoint_with_path_addressing(self, onprem_s3, monkeypatch):
+        from moto import mock_aws
+
+        monkeypatch.setenv("MOTO_S3_CUSTOM_ENDPOINTS", ONPREM_ENDPOINT)
+        with mock_aws():
+            s3 = get_s3_client()
+            assert s3.meta.endpoint_url == ONPREM_ENDPOINT
+            assert s3.meta.config.s3["addressing_style"] == "path"
+            s3.create_bucket(Bucket="docs")
+            upload_file(s3, "docs", "a.txt", "hello")
+            assert read_file_bytes(s3, "docs", "a.txt") == b"hello"
+            url = s3.generate_presigned_url("get_object", Params={"Bucket": "docs", "Key": "a.txt"})
+        assert url.startswith(f"{ONPREM_ENDPOINT}/docs/a.txt?")
+
+    def test_role_arn_skips_sts(self, onprem_s3):
+        with patch("coa_common.s3.boto3.client", wraps=__import__("boto3").client) as client:
+            get_s3_client(role_arn="arn:aws:iam::123456789012:role/x")
+        assert [c.args[0] for c in client.call_args_list] == ["s3"]
+
+    def test_addressing_style_override_keeps_caller_config(self, onprem_s3, monkeypatch):
+        from botocore.config import Config
+
+        monkeypatch.setenv("COA_S3_ADDRESSING_STYLE", "virtual")
+        s3 = get_s3_client(config=Config(read_timeout=7, s3={"payload_signing_enabled": True}))
+        assert s3.meta.config.read_timeout == 7
+        assert s3.meta.config.s3 == {"payload_signing_enabled": True, "addressing_style": "virtual"}
+
+    def test_presigns_against_public_endpoint(self, onprem_s3, monkeypatch):
+        monkeypatch.setenv("COA_S3_PUBLIC_ENDPOINT_URL", PUBLIC_ENDPOINT)
+        url = regional_s3_client("us-east-1").generate_presigned_url(
+            "put_object", Params={"Bucket": "uploads", "Key": "k.json"}, ExpiresIn=60
+        )
+        assert url.startswith(f"{PUBLIC_ENDPOINT}/uploads/k.json?")
+        assert "X-Amz-Signature=" in url
+
+    def test_presign_falls_back_to_internal_endpoint(self, onprem_s3):
+        url = regional_s3_client("us-east-1").generate_presigned_url("get_object", Params={"Bucket": "b", "Key": "k"})
+        assert url.startswith(f"{ONPREM_ENDPOINT}/b/k?")
+
+    def test_aws_default_unchanged(self, onprem_s3, monkeypatch):
+        monkeypatch.delenv("COA_PLATFORM")
+        monkeypatch.delenv("AWS_ENDPOINT_URL_S3")
+        s3 = regional_s3_client("eu-west-1")
+        assert s3.meta.config.s3 == {"addressing_style": "virtual"}
+        assert "amazonaws.com" in s3.meta.endpoint_url

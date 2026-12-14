@@ -31,6 +31,7 @@ from coa_common.constants import (
     validate_s3_prefix,
 )
 from coa_common.dao.base import QueryParams
+from coa_common.message_bus import MessageBusError, get_message_bus
 from coa_common.response import api_response, get_caller_identity
 from coa_common.s3 import get_bucket_tags, get_s3_client, parse_bucket_from_arn
 from coa_control_plane_server.models.extraction_config import ExtractionConfig
@@ -286,11 +287,8 @@ def _create_document_source(
         if role_arn:
             sqs_body["role_arn"] = role_arn
         try:
-            _get_sqs().send_message(
-                QueueUrl=_INGESTION_QUEUE_URL,
-                MessageBody=json.dumps(sqs_body, default=str),
-            )
-        except ClientError:
+            get_message_bus(sqs_client=_get_sqs()).publish(_INGESTION_QUEUE_URL, json.dumps(sqs_body, default=str))
+        except (ClientError, MessageBusError):
             logger.exception("sqs_send_failed", source_id=source_id, run_id=run_id)
             try:
                 # Fenced like every other write for this run: a failure here must

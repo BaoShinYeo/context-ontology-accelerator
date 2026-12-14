@@ -1,0 +1,25 @@
+coa-foundation {{ .Chart.Version }} installed in namespace {{ .Release.Namespace }}.
+{{- if not .Values.customResources.enabled }}
+
+Custom resources are disabled (bootstrap pass). Once the operators are ready, run:
+  helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} <same -f files> --set customResources.enabled=true
+{{- end }}
+{{- if .Values.openbao.enabled }}
+
+OpenBao must be initialised and unsealed:
+  kubectl -n {{ .Release.Namespace }} exec -ti coa-openbao-0 -- bao operator init
+{{- end }}
+{{- if .Values.keycloak.enabled }}
+
+Keycloak admin password:
+  kubectl -n {{ .Release.Namespace }} get secret coa-keycloak-admin -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d
+{{- end }}
+{{- if or (index .Values "envoy-gateway" "enabled") (index .Values "ingress-nginx" "enabled") }}
+
+Routes ({{ .Values.ingress.domain }}):
+{{- range $name, $r := .Values.ingress.routes }}
+{{- if $r.enabled }}
+  {{ $name }}: http://{{ $r.subdomain | default $name }}.{{ $.Values.ingress.domain }}
+{{- end }}
+{{- end }}
+{{- end }}

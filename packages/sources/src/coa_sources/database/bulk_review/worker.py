@@ -25,10 +25,12 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 from coa_common import resolve_region
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao.factory import build_dao
 from coa_common.datazone_forms import FORM_TYPE_NAME, build_forms_input, deserialize_form
 from coa_common.domain_models import Table
-from coa_common.metadata_store import SMUSClient
+from coa_common.message_bus import get_message_bus
+from coa_common.metadata_store import MetadataStoreClient, SMUSClient
+from coa_common.metadata_store.noop import onprem_metadata_store
 from coa_common.review_logic import apply_decision_to_table
 from coa_common.s3 import get_s3_client, read_file_bytes
 from coa_control_plane_server.models.review_decision import ReviewDecision
@@ -247,9 +249,9 @@ def _enqueue_continuation(msg: BulkReviewMessage, next_token: str, tables_approv
         # No queue configured (e.g. a misconfigured env) — fail loud rather than
         # silently drop the remaining tables.
         raise RuntimeError("REVIEW_QUEUE_URL not configured; cannot continue bulk review paging")
-    _get_sqs().send_message(
-        QueueUrl=_REVIEW_QUEUE_URL,
-        MessageBody=json.dumps(
+    get_message_bus(sqs_client=_get_sqs()).publish(
+        _REVIEW_QUEUE_URL,
+        json.dumps(
             {
                 "namespaceId": msg.namespace_id,
                 "sourceId": msg.source_id,
@@ -306,7 +308,7 @@ def _write_review_scan_job(
         return
     now = datetime.now(tz=UTC).isoformat()
     try:
-        DynamoDBDAO(scan_jobs_table, region=region).put(
+        build_dao(scan_jobs_table, region=region).put(
             {
                 "PK": f"SRC#{source_id}",
                 "SK": now,
@@ -357,7 +359,7 @@ def _persist_terminal_state(
     if extra_fields:
         fields.update(extra_fields)
     try:
-        DynamoDBDAO(sources_table, region=region).update(
+        build_dao(sources_table, region=region).update(
             {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
             fields,
             condition="attribute_exists(PK)",
@@ -395,7 +397,7 @@ def _verify_in_transient(
     Worker idempotency guard: if the source has already advanced to a terminal
     state (an earlier worker invocation finished) we skip the duplicate.
     """
-    item = DynamoDBDAO(sources_table, region=region).get(
+    item = build_dao(sources_table, region=region).get(
         {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
         projection=["status"],
     )
@@ -875,7 +877,9 @@ _PROJECT_ACCESS_ROLE_ARN: str = os.environ.get("PROJECT_ACCESS_ROLE_ARN", "")
 _AWS_REGION: str = resolve_region()
 
 
-def _build_smus_client() -> SMUSClient:
+def _build_smus_client() -> MetadataStoreClient:
+    if (onprem_store := onprem_metadata_store()) is not None:
+        return onprem_store
     return SMUSClient(
         domain_id=_SMUS_DOMAIN_ID,
         region_name=_AWS_REGION,
@@ -885,7 +889,7 @@ def _build_smus_client() -> SMUSClient:
 
 
 def _resolve_project_id(namespace_id: str) -> str | None:
-    item = DynamoDBDAO(_NAMESPACES_TABLE, region=_AWS_REGION).get({"PK": f"NS#{namespace_id}", "SK": "METADATA"})
+    item = build_dao(_NAMESPACES_TABLE, region=_AWS_REGION).get({"PK": f"NS#{namespace_id}", "SK": "METADATA"})
     return item.get("dataZoneProjectId") if item else None
 
 
@@ -897,7 +901,7 @@ def _mark_failed(namespace_id: str, source_id: str, decision: str | None) -> Non
         # Default to APPROVAL_FAILED when decision is unknown/missing.
         failure_status = SourceStatus.APPROVAL_FAILED
     try:
-        DynamoDBDAO(_SOURCES_TABLE, region=_AWS_REGION).update(
+        build_dao(_SOURCES_TABLE, region=_AWS_REGION).update(
             {"PK": f"NS#{namespace_id}", "SK": f"SRC#{source_id}"},
             {"status": failure_status},
             condition="attribute_exists(PK)",

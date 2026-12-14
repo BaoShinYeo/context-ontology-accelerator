@@ -1,0 +1,1815 @@
+[
+  {
+    "path": "/grants",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/grants",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/grants",
+    "method": "POST",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/grants/{grantId}",
+    "method": "DELETE",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/grants/{grantId}",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces",
+    "method": "POST",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}",
+    "method": "DELETE",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}",
+    "method": "PUT",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/bulk-delete-metrics",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/bulk-delete-metrics",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/evaluate-metrics",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/evaluate-metrics",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/evaluate-metrics/catalog",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/evaluate-metrics/catalog",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/evaluate-metrics/compile",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/evaluate-metrics/compile",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/export-metrics",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/export-metrics",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/export-osi",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/export-osi",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/grants",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/grants",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/grants",
+    "method": "POST",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/grants/{grantId}",
+    "method": "DELETE",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/grants/{grantId}",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/class",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/class",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/datatype-property",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/datatype-property",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/object-property",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/object-property",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/ontology-overview",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/ontology-overview",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/search",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/search",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/traverse",
+    "method": "OPTIONS",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/graph/traverse",
+    "method": "POST",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-jobs/{jobId}",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-metrics",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-metrics",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-osi",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-osi",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-osi/upload-url",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/import-osi/upload-url",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce/datasources/induced",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce/datasources/induced",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce/jobs",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce/jobs",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce/jobs/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/induce/jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/kb/search",
+    "method": "OPTIONS",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/kb/search",
+    "method": "POST",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics/validate",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics/validate",
+    "method": "POST",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics/{name}",
+    "method": "DELETE",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics/{name}",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics/{name}",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/metrics/{name}",
+    "method": "PUT",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies",
+    "method": "DELETE",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/upload-url",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/upload-url",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/download",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/fetch",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/fetch",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/ingest-from-s3",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/ingest-from-s3",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/ingest-status/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontologies/{ontologyId}/ingest-status/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/deployments/{deploymentId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/deployments/{deploymentId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/foundational",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/foundational",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/foundational/{key}/load",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/foundational/{key}/load",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/versions",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/versions",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/versions/{version}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/versions/{version}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/versions/{version}/deploy",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/ontology/versions/{version}/deploy",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/reject",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/reject",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/update",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/update",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/accept",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/accept",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/cancel",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/cancel",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/compile-constraints",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/compile-constraints",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints/jobs/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints/jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/repair-datatypes",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/repair-datatypes",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/accept-preview",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/accept-preview",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changes",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changes",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets/{changeSetId}/apply",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets/{changeSetId}/apply",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets/{changeSetId}/discard",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets/{changeSetId}/discard",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets/{changeSetId}/preview",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/changesets/{changeSetId}/preview",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/checks",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/checks",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/events",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/events",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/graph",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/graph",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/history",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/history",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/messages",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/messages",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/queries",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/queries",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/questions/{questionId}/check",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/questions/{questionId}/check",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/rebase",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/rebase",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/redo",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/redo",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/term",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/term",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/terms",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/terms",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/undo",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/studio/undo",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/upload-url",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/upload-url",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/validate",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/validate",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/validate/jobs/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/proposals/{proposalId}/validate/jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/query",
+    "method": "OPTIONS",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/query",
+    "method": "POST",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/roles",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.roles.namespace_roles_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/roles",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.roles.namespace_roles_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/roles/{roleId}",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.roles.namespace_roles_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/roles/{roleId}",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.roles.namespace_roles_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/draft",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/draft",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/dry-run",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/dry-run",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/dry-run/jobs/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/dry-run/jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/import",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/import",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/import/jobs/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/import/jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/import/upload-url",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/import/upload-url",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/infer",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/infer",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/infer/jobs/{jobId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/infer/jobs/{jobId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/publish",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/publish",
+    "method": "POST",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/{ruleId}",
+    "method": "DELETE",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/{ruleId}",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/{ruleId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/{ruleId}",
+    "method": "PUT",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/{ruleId}/turtle",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/rules/{ruleId}/turtle",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/schema",
+    "method": "GET",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/schema",
+    "method": "OPTIONS",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/segments",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/segments",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/segments/{segmentId}",
+    "method": "DELETE",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/segments/{segmentId}",
+    "method": "GET",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/segments/{segmentId}",
+    "method": "OPTIONS",
+    "service": "metric-service",
+    "handler": "coa_metrics.api.metric_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources",
+    "method": "GET",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources",
+    "method": "POST",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/upload-urls",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/upload-urls",
+    "method": "POST",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}",
+    "method": "DELETE",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}",
+    "method": "GET",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/approve",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/approve",
+    "method": "POST",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/event-rescan",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/event-rescan",
+    "method": "PUT",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/metadata",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/metadata",
+    "method": "PUT",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/reject",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/reject",
+    "method": "POST",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/rescan",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/rescan",
+    "method": "POST",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/rescan-schedule",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/rescan-schedule",
+    "method": "PUT",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/scan",
+    "method": "GET",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/scan",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/scan/{jobId}",
+    "method": "GET",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/scan/{jobId}",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/stop",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/stop",
+    "method": "POST",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables",
+    "method": "GET",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}",
+    "method": "GET",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/metadata",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/metadata",
+    "method": "PATCH",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/review",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/columns/{columnName}/review",
+    "method": "PUT",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/keep",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/keep",
+    "method": "PUT",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/keys",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/keys",
+    "method": "PATCH",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/metadata",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/metadata",
+    "method": "PATCH",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/review",
+    "method": "OPTIONS",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sources/{sourceId}/tables/{tableId}/review",
+    "method": "PUT",
+    "service": "sources",
+    "handler": "coa_sources.api.sources_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sparql",
+    "method": "OPTIONS",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/sparql",
+    "method": "POST",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/status",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/status",
+    "method": "PATCH",
+    "service": "control-plane",
+    "handler": "coa_control_plane.namespace.namespace_api_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/studio/questions",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/studio/questions",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/studio/questions/{questionId}",
+    "method": "DELETE",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/studio/questions/{questionId}",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/studio/questions/{questionId}",
+    "method": "PUT",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/namespaces/{namespaceId}/translate",
+    "method": "OPTIONS",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/namespaces/{namespaceId}/translate",
+    "method": "POST",
+    "service": "data-layer",
+    "handler": "coa_data_layer.handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/principals/{principalId}/grants",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/principals/{principalId}/grants",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.grants.grants_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/roles",
+    "method": "GET",
+    "service": "control-plane",
+    "handler": "coa_control_plane.roles.list_platform_roles_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/roles",
+    "method": "OPTIONS",
+    "service": "control-plane",
+    "handler": "coa_control_plane.roles.list_platform_roles_handler.handler",
+    "authorized": false
+  },
+  {
+    "path": "/system-health",
+    "method": "GET",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": true
+  },
+  {
+    "path": "/system-health",
+    "method": "OPTIONS",
+    "service": "ontology-engine",
+    "handler": "coa_ontology.api_proxy_handler.handler",
+    "authorized": false
+  }
+]

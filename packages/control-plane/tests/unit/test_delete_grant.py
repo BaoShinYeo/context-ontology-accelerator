@@ -38,7 +38,7 @@ def _event(namespace_id: str = VALID_NS_ID, grant_id: str = VALID_GRANT_ID) -> d
 
 
 class TestDeleteGrant:
-    @patch("coa_control_plane.grants.delete_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.delete_handler.build_dao")
     def test_deletes_grant_successfully(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao

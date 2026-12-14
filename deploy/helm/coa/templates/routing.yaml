@@ -1,0 +1,172 @@
+{{- $root := . -}}
+{{- $r := .Values.routing -}}
+{{- if ne $r.mode "none" }}
+{{- $workloads := include "coa.workloads" . | fromYaml -}}
+{{- $fullname := include "coa.fullname" . -}}
+
+{{- /* API routes: values list + files/generated/routes.json, as {path, method, component}. */ -}}
+{{- $raw := $r.routes -}}
+{{- with .Files.Get "files/generated/routes.json" }}
+{{- $raw = concat $raw (fromJsonArray .) -}}
+{{- end }}
+{{- $byComponent := dict -}}
+{{- range $raw }}
+{{- $component := get $r.serviceAliases .service | default .service -}}
+{{- if not (hasKey $workloads $component) -}}
+{{- fail (printf "route %s %s targets unknown service %q (add it to routing.serviceAliases)" (.method | default "ANY") .path .service) -}}
+{{- end -}}
+{{- $path := .path -}}
+{{- $type := "Exact" -}}
+{{- if contains "{" $path -}}
+{{- $type = "RegularExpression" -}}
+{{- $path = printf "^%s/?$" (regexReplaceAll "\\{[^}]+\\}" (replace "." "\\." $path) "[^/]+") -}}
+{{- end -}}
+{{- $method := upper (.method | default "") -}}
+{{- if or (eq $method "ANY") (eq $method "*") }}{{ $method = "" }}{{ end -}}
+{{- $m := dict "path" (dict "type" $type "value" $path) -}}
+{{- if $method }}{{ $_ := set $m "method" $method }}{{ end -}}
+{{- $_ := set $byComponent $component (append (get $byComponent $component | default list) $m) -}}
+{{- end }}
+
+{{- if eq $r.mode "gateway" }}
+{{- $parents := include "coa.tpl" (list (toYaml $r.gateway.parentRefs) $root) | fromYamlArray }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-web
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- range $parents }}
+    - name: {{ .name }}
+      {{- with .namespace }}
+      namespace: {{ . }}
+      {{- end }}
+      {{- with .sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+    {{- end }}
+  hostnames: [{{ $r.host | quote }}]
+  rules:
+    {{- range $r.staticRoutes }}
+    {{- $w := get $workloads .component }}
+    {{- if $w }}
+    - matches:
+        - path: { type: PathPrefix, value: {{ .path | quote }} }
+      {{- if .stripPrefix }}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
+      {{- end }}
+      backendRefs:
+        - name: {{ $fullname }}-{{ .component }}
+          port: {{ $w.port }}
+    {{- end }}
+    {{- end }}
+{{- /* Gateway API caps a rule at 64 matches and a route below 128, so each
+       component gets one single-rule HTTPRoute per 64 matches. */ -}}
+{{- range $component, $matches := $byComponent }}
+{{- $w := get $workloads $component }}
+{{- $chunks := int (ceil (divf (len $matches) 64)) }}
+{{- range $i := until $chunks }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "%s-api-%s-%d" $fullname $component $i | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "coa.componentLabels" (dict "root" $root "name" $component) | nindent 4 }}
+spec:
+  parentRefs:
+    {{- range $parents }}
+    - name: {{ .name }}
+      {{- with .namespace }}
+      namespace: {{ . }}
+      {{- end }}
+      {{- with .sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+    {{- end }}
+  hostnames: [{{ $r.apiHost | quote }}]
+  rules:
+    - matches:
+        {{- $end := min (len $matches) (mul (add $i 1) 64) }}
+        {{- toYaml (slice $matches (mul $i 64) (int $end)) | nindent 8 }}
+      backendRefs:
+        - name: {{ $fullname }}-{{ $component }}
+          port: {{ $w.port }}
+{{- end }}
+{{- end }}
+{{- else if eq $r.mode "ingress" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}-web
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ $r.ingress.className }}
+  {{- with $r.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ $r.host | quote }}
+      http:
+        paths:
+          {{- range $r.staticRoutes }}
+          {{- $w := get $workloads .component }}
+          {{- if $w }}
+          - path: {{ .path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-{{ .component }}
+                port: { number: {{ $w.port }} }
+          {{- end }}
+          {{- end }}
+{{- if $byComponent }}
+---
+# Ingress has no method matching: a path served by two components with
+# different methods goes to the first one listed. Prefer routing.mode=gateway.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+  {{- with $r.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ $r.ingress.className }}
+  {{- with $r.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ $r.apiHost | quote }}
+      http:
+        paths:
+          {{- $seen := dict }}
+          {{- range $component, $matches := $byComponent }}
+          {{- $w := get $workloads $component }}
+          {{- range $matches }}
+          {{- $p := ternary (printf "^%s$" .path.value) .path.value (eq .path.type "Exact") }}
+          {{- if not (hasKey $seen $p) }}
+          {{- $_ := set $seen $p true }}
+          - path: {{ $p | quote }}
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: {{ $fullname }}-{{ $component }}
+                port: { number: {{ $w.port }} }
+          {{- end }}
+          {{- end }}
+          {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

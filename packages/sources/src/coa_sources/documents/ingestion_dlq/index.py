@@ -27,6 +27,7 @@ import structlog
 from botocore.exceptions import ClientError
 from coa_common.constants import CANCELLATION_STATE_NONE, RUN_FENCE_CONDITION, RUN_FENCE_NAMES
 from coa_common.logging import setup_logging
+from coa_common.message_bus import get_message_bus
 
 setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
 logger = structlog.get_logger(__name__)
@@ -64,10 +65,10 @@ def _run_condition(body: dict) -> tuple[str, dict[str, str], dict[str, dict[str,
 
 
 def _redrive(body: dict) -> None:
-    _sqs().send_message(
-        QueueUrl=os.environ["DOC_INGESTION_QUEUE_URL"],
-        MessageBody=json.dumps({**body, "dlq_redrive_count": 1}),
-        DelaySeconds=_REDRIVE_DELAY_SECONDS,
+    get_message_bus(sqs_client=_sqs()).publish(
+        os.environ["DOC_INGESTION_QUEUE_URL"],
+        json.dumps({**body, "dlq_redrive_count": 1}),
+        delay_s=_REDRIVE_DELAY_SECONDS,
     )
 
 

@@ -79,7 +79,7 @@ class TestListPrincipalGrantsSchemaVisibility:
             (None, set()),  # key missing: fail closed
         ],
     )
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_overrides_follow_view_source_namespaces(self, mock_dao_cls, view_source_namespaces, kept):
         grants = self._run(mock_dao_cls, ["ns-1", "ns-2", "GLOBAL"], view_source_namespaces)
         assert set(grants) == {"ns-1", "ns-2", "GLOBAL"}
@@ -110,7 +110,7 @@ def _event_me_claims(email: str = "alice@company.com", groups: str = "") -> dict
 
 
 class TestListPrincipalGrants:
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_lists_grants_for_self(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -141,7 +141,7 @@ class TestListPrincipalGrants:
         assert ":pk" in query_call.expression_values
         assert query_call.expression_values[":pk"] == "User::alice@company.com"
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_queries_user_and_groups(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -161,7 +161,7 @@ class TestListPrincipalGrants:
         assert "Group::admins" in keys_queried
         assert "Group::viewers" in keys_queried
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_deduplicates_grants(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -181,7 +181,7 @@ class TestListPrincipalGrants:
         body = json.loads(resp["body"])
         assert len(body["grants"]) == 1
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_normalizes_email_to_lowercase(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -193,7 +193,7 @@ class TestListPrincipalGrants:
         key = mock_dao.query.call_args[0][0].expression_values[":pk"]
         assert key == "User::alice@company.com"
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_does_not_truncate_large_group_counts(self, mock_dao_cls):
         # Groups beyond the old cap of 10 are still queried.
         mock_dao = MagicMock()
@@ -206,7 +206,7 @@ class TestListPrincipalGrants:
         # 1 user + all 140 groups queried, nothing truncated.
         assert len(mock_dao.query.call_args_list) == 141
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_limits_groups_to_max_as_a_circuit_breaker(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -218,7 +218,7 @@ class TestListPrincipalGrants:
         # 1 user + max 250 groups = 251 queries; the circuit breaker still fires.
         assert len(mock_dao.query.call_args_list) == 251
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_skips_invalid_group_names(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -229,7 +229,7 @@ class TestListPrincipalGrants:
         # 1 user + 2 valid groups (bad::group skipped).
         assert len(mock_dao.query.call_args_list) == 3
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_fallback_to_claims_email(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -268,7 +268,7 @@ class TestListPrincipalGrants:
         resp = handler(event, None)
         assert resp["statusCode"] == 400
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_dynamo_error_returns_500(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -293,7 +293,7 @@ class TestListPrincipalGrantsToGrantSummary:
         "grantedAt": "2026-04-09T10:00:00Z",
     }
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_overrides_present_with_data_are_returned(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -312,7 +312,7 @@ class TestListPrincipalGrantsToGrantSummary:
         assert grant["allowedMetrics"] == ["revenue", "order_count"]
         assert grant["namespaceId"] == VALID_NS_ID
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_overrides_absent_are_omitted(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -324,7 +324,7 @@ class TestListPrincipalGrantsToGrantSummary:
         assert "columnDenylist" not in grant
         assert "allowedMetrics" not in grant
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_declared_empty_overrides_are_returned(self, mock_dao_cls):
         """A declared-empty override is a deny-all restriction and must stay visible to the principal."""
         mock_dao = MagicMock()
@@ -343,7 +343,7 @@ class TestListPrincipalGrantsToGrantSummary:
         assert grant["columnDenylist"] == {}
         assert grant["allowedMetrics"] == []
 
-    @patch("coa_control_plane.grants.list_principal_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_principal_grants_handler.build_dao")
     def test_partial_overrides_only_set_fields_returned(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao

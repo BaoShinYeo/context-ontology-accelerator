@@ -26,7 +26,7 @@ pytestmark = pytest.mark.unit
 
 
 class TestListPlatformRoles:
-    @patch("coa_control_plane.roles.list_platform_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.list_platform_roles_handler.build_dao")
     def test_returns_200_with_platform_roles(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -59,7 +59,7 @@ class TestListPlatformRoles:
         names = {r["name"] for r in body["roles"]}
         assert names == {"Platform Admin", "Platform Viewer"}
 
-    @patch("coa_control_plane.roles.list_platform_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.list_platform_roles_handler.build_dao")
     def test_all_roles_are_built_in(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -82,7 +82,7 @@ class TestListPlatformRoles:
             assert role["isBuiltIn"] is True
             assert role["scope"] == "PLATFORM"
 
-    @patch("coa_control_plane.roles.list_platform_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.list_platform_roles_handler.build_dao")
     def test_default_baseline_policy_is_not_advertised_as_a_role(self, mock_dao_cls):
         """The seeded ``default`` policy bundle shares the GLOBAL partition
         but is not grantable; it must not appear in the platform-role picker."""
@@ -102,7 +102,7 @@ class TestListPlatformRoles:
         body = json.loads(resp["body"])
         assert [r["roleId"] for r in body["roles"]] == ["platform-admin", "platform-viewer"]
 
-    @patch("coa_control_plane.roles.list_platform_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.list_platform_roles_handler.build_dao")
     def test_returns_empty_when_no_roles(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -118,7 +118,7 @@ class TestListPlatformRoles:
         assert resp["statusCode"] == 405
         assert resp["headers"]["Allow"] == "GET"
 
-    @patch("coa_control_plane.roles.list_platform_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.list_platform_roles_handler.build_dao")
     def test_dynamodb_error_returns_500(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao

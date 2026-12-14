@@ -1,0 +1,24 @@
+# Build context filter for web-app.Dockerfile (repo root context).
+# Every workspace member's package.json is allowed so the frozen lockfile
+# resolves; only coa-web-app and its workspace deps are installed and built.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!VERSION
+!**/package.json
+!libs/ts-shared/
+!packages/web-app/
+# Zipped into the web app's MCP page by its prebuild step (pack-mcp-proxy.mjs).
+!packages/mcp-proxy/
+!smithy-generated/control-plane-typescript-client/
+!smithy-generated/data-layer-typescript-client/
+!deploy/docker/web-app/
+
+**/node_modules
+**/dist
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo

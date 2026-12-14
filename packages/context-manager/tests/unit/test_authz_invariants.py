@@ -36,7 +36,7 @@ def _decide(grants: list[dict], sql: str, *, namespace: str = _NS) -> tuple[bool
     dao.query_all.side_effect = lambda params: grants
     with (
         patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-        patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+        patch.object(role_resolver, "build_dao", return_value=dao),
     ):
         resolved = role_resolver.resolve_profile(_USER, [], namespace=namespace)
 
@@ -194,7 +194,7 @@ class TestFailClosed:
         dao.query_all.side_effect = RuntimeError("dynamodb throttled")
         with (
             patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-            patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+            patch.object(role_resolver, "build_dao", return_value=dao),
             pytest.raises(RuntimeError),
         ):
             role_resolver.resolve_profile(_USER, [], namespace=_NS)
@@ -233,7 +233,7 @@ def _admit(grants: list[dict], *, namespace: str = _NS) -> tuple[bool, str | Non
     dao.query_all.side_effect = lambda params: grants
     with (
         patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-        patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+        patch.object(role_resolver, "build_dao", return_value=dao),
     ):
         resolved = role_resolver.resolve_profile(_USER, [], namespace=namespace)
 

@@ -12,6 +12,10 @@
 # amazonlinux:2023-minimal, the same digest as kg-build/Dockerfile.
 FROM --platform=linux/amd64 public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:fe18d1ee02440b6480eb4a045be052e9aeaf9bf5029368f09d3425ddab2bfa0a
 
+# `onprem` installs coa-common's and coa-sources' onprem extras (COA_PLATFORM=onprem
+# images, scripts/onprem/build-images.sh). Empty for the AWS image.
+ARG COA_EXTRAS=""
+
 WORKDIR /app
 
 # Apply AL2023 security updates on top of the pinned base, then install python3.12
@@ -42,7 +46,7 @@ RUN useradd --no-create-home --shell /bin/false appuser
 
 # Install shared common library (changes less often -> better layer caching)
 COPY libs/common/ /tmp/common/
-RUN pip install --no-cache-dir /tmp/common/ && rm -rf /tmp/common/
+RUN pip install --no-cache-dir "/tmp/common/${COA_EXTRAS:+[$COA_EXTRAS]}" && rm -rf /tmp/common/
 
 # CPU-only PyTorch — unstructured[pdf] pulls in torch via unstructured-inference
 # (requires torch>=2.10.0). Without constraints, pip installs the full CUDA
@@ -101,7 +105,7 @@ COPY packages/sources/ /tmp/sources/
 # instead of the first invocation. The later installs here don't use the
 # constraints, so the build also checks the setuptools floor still holds.
 # msgpack is not installed here.
-RUN pip install --no-cache-dir /tmp/sources/ && rm -rf /tmp/sources/ && \
+RUN pip install --no-cache-dir "/tmp/sources/${COA_EXTRAS:+[$COA_EXTRAS]}" && rm -rf /tmp/sources/ && \
     python -c "import unstructured.partition.auto, unstructured.partition.pdf, unstructured.partition.docx" && \
     python -c "import setuptools; assert int(setuptools.__version__.split('.')[0]) >= 83, setuptools.__version__"
 

@@ -1,0 +1,216 @@
+{{- if .Values.bootstrap.enabled }}
+{{- $root := . -}}
+{{- $b := .Values.bootstrap -}}
+{{- $prefix := include "coa.prefix" . -}}
+{{- $secret := include "coa.secretName" . -}}
+{{- $workloads := include "coa.workloads" . | fromYaml -}}
+{{- $saNames := list (printf "%s-job" (include "coa.fullname" .)) (printf "%s-secrets" (include "coa.fullname" .)) -}}
+{{- range $name, $spec := $workloads }}
+{{- if $spec.coaEnv }}
+{{- $saNames = append $saNames (include "coa.serviceAccountName" (dict "root" $root "name" $name)) -}}
+{{- end }}
+{{- end }}
+# Idempotent: every step checks before it creates, so it is safe on upgrade.
+# Steps run in order as init containers; a step whose credentials are absent
+# logs and skips instead of failing.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "coa.fullname" . }}-bootstrap
+  labels:
+    {{- include "coa.componentLabels" (dict "root" . "name" "bootstrap") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ $b.backoffLimit }}
+  activeDeadlineSeconds: {{ $b.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "coa.componentLabels" (dict "root" . "name" "bootstrap") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      {{- include "coa.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "coa.toolPodSecurityContext" . | nindent 8 }}
+      initContainers:
+        {{- if $b.buckets.enabled }}
+        - name: buckets
+          image: {{ .Values.global.toolImages.awscli }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: AWS_REGION, value: {{ include "coa.tpl" (list .Values.env.AWS_REGION .) | quote }} }
+            - { name: AWS_ENDPOINT_URL_S3, value: {{ include "coa.tpl" (list .Values.env.AWS_ENDPOINT_URL_S3 .) | quote }} }
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "AWS_ACCESS_KEY_ID" "secret" $secret) | nindent 12 }}
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "AWS_SECRET_ACCESS_KEY" "secret" $secret) | nindent 12 }}
+            - name: BUCKETS
+              value: {{ range $b.buckets.names }}{{ printf "%s-%s " $prefix . }}{{ end }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              for b in $BUCKETS; do
+                if aws s3api head-bucket --bucket "$b" >/dev/null 2>&1; then
+                  echo "bucket $b exists"
+                else
+                  aws s3api create-bucket --bucket "$b" && echo "bucket $b created"
+                fi
+              done
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+        {{- end }}
+        {{- if $b.opensearch.enabled }}
+        - name: opensearch
+          image: {{ .Values.global.toolImages.curl }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          env:
+            - { name: OS_URL, value: {{ include "coa.tpl" (list $b.opensearch.url .) | quote }} }
+            - { name: OS_USER, value: {{ include "coa.tpl" (list .Values.env.COA_OPENSEARCH_USERNAME .) | quote }} }
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "OS_PASSWORD" "key" "COA_OPENSEARCH_PASSWORD" "secret" $secret "optional" true) | nindent 12 }}
+            - { name: INDEX, value: {{ include "coa.tpl" (list .Values.config.OSS_INDEX_PREFIX .) | quote }} }
+            - { name: DIMS, value: {{ include "coa.tpl" (list .Values.env.COA_EMBED_DIMENSIONS .) | quote }} }
+            - { name: SHARDS, value: {{ $b.opensearch.shards | quote }} }
+            - { name: REPLICAS, value: {{ $b.opensearch.replicas | quote }} }
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              os() { curl -sk -u "$OS_USER:$OS_PASSWORD" -H 'Content-Type: application/json' "$@"; }
+              until os -o /dev/null -w '%{http_code}' "$OS_URL" | grep -q 200; do echo "waiting for opensearch"; sleep 5; done
+              # Per-namespace vector indices are "$INDEX-<namespace>"; the bare
+              # prefix is the default namespace (coa_common ontology_vector_index_name).
+              os -X PUT "$OS_URL/_index_template/$INDEX" -d "{
+                \"index_patterns\": [\"$INDEX\", \"$INDEX-*\"],
+                \"template\": {
+                  \"settings\": {\"index.knn\": true, \"number_of_shards\": $SHARDS, \"number_of_replicas\": $REPLICAS},
+                  \"mappings\": {\"dynamic_templates\": [{\"embeddings\": {
+                    \"match\": \"*embedding*\", \"match_mapping_type\": \"*\",
+                    \"mapping\": {\"type\": \"knn_vector\", \"dimension\": $DIMS}}}]}
+                }}" -o /dev/null -w "index template $INDEX: %{http_code}\n"
+              code=$(os -o /dev/null -w '%{http_code}' -I "$OS_URL/$INDEX")
+              if [ "$code" = 404 ]; then
+                os -X PUT "$OS_URL/$INDEX" -o /dev/null -w "index $INDEX: %{http_code}\n"
+              else
+                echo "index $INDEX exists ($code)"
+              fi
+        {{- end }}
+        {{- if $b.openbao.enabled }}
+        - name: openbao
+          image: {{ .Values.global.toolImages.openbao }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: BAO_ADDR, value: {{ include "coa.tpl" (list .Values.env.COA_OPENBAO_ADDR .) | quote }} }
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "BAO_TOKEN" "key" "OPENBAO_TOKEN" "secret" $secret "optional" true) | nindent 12 }}
+            - { name: MOUNT, value: {{ include "coa.tpl" (list .Values.env.COA_OPENBAO_MOUNT .) | quote }} }
+            - { name: ROLE, value: {{ include "coa.tpl" (list .Values.env.COA_OPENBAO_K8S_ROLE .) | quote }} }
+            - { name: POLICY, value: {{ $b.openbao.policyName | quote }} }
+            - { name: TOKEN_TTL, value: {{ $b.openbao.tokenTtl | quote }} }
+            - { name: SA_NAMES, value: {{ join "," $saNames | quote }} }
+            - { name: SA_NAMESPACE, value: {{ .Release.Namespace | quote }} }
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              if [ -z "${BAO_TOKEN:-}" ]; then echo "OPENBAO_TOKEN not set; skipping OpenBao"; exit 0; fi
+              until bao status >/dev/null 2>&1; do echo "waiting for openbao (unsealed)"; sleep 5; done
+              bao secrets list -format=json | grep -q "\"$MOUNT/\"" || bao secrets enable -path="$MOUNT" kv-v2
+              printf 'path "%s/*" { capabilities = ["create","read","update","delete","list"] }\npath "sys/mounts" { capabilities = ["read"] }\n' "$MOUNT" \
+                | bao policy write "$POLICY" -
+              bao auth list -format=json | grep -q '"kubernetes/"' || bao auth enable kubernetes
+              bao write auth/kubernetes/config kubernetes_host="https://kubernetes.default.svc"
+              bao write "auth/kubernetes/role/$ROLE" \
+                bound_service_account_names="$SA_NAMES" \
+                bound_service_account_namespaces="$SA_NAMESPACE" \
+                policies="$POLICY" ttl="$TOKEN_TTL"
+              echo "openbao: mount $MOUNT, policy $POLICY, role $ROLE"
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+        {{- end }}
+        {{- if $b.temporal.enabled }}
+        - name: temporal
+          image: {{ .Values.global.toolImages.temporalAdmin }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: TEMPORAL_ADDRESS, value: {{ include "coa.tpl" (list .Values.env.COA_TEMPORAL_ADDRESS .) | quote }} }
+            - { name: NS, value: {{ include "coa.tpl" (list .Values.env.COA_TEMPORAL_NAMESPACE .) | quote }} }
+            - { name: RETENTION, value: {{ $b.temporal.retention | quote }} }
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              until temporal operator cluster health >/dev/null 2>&1; do echo "waiting for temporal"; sleep 5; done
+              if temporal operator namespace describe --namespace "$NS" >/dev/null 2>&1; then
+                echo "temporal namespace $NS exists"
+              else
+                temporal operator namespace create --namespace "$NS" --retention "$RETENTION"
+              fi
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+        {{- end }}
+        {{- if $b.authorization.enabled }}
+        # Built-in roles and IdP group mappings (the AWS authnz stack's seed rows).
+        - name: authz-seed
+          image: {{ include "coa.image" (dict "root" . "image" (index .Values.components "control-plane").image) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          command: [python, -m, coa_control_plane.authorization.seed]
+          envFrom:
+            - configMapRef:
+                name: {{ include "coa.configMapName" . }}-env
+          env:
+            - { name: COA_PLATFORM, value: {{ .Values.env.COA_PLATFORM | quote }} }
+            - { name: HOME, value: /tmp }
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "COA_PG_DSN" "secret" $secret) | nindent 12 }}
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+        {{- end }}
+        {{- if $b.rabbitmq.enabled }}
+        - name: rabbitmq
+          image: {{ .Values.global.toolImages.curl }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          env:
+            - { name: MGMT_URL, value: {{ include "coa.tpl" (list $b.rabbitmq.managementUrl .) | quote }} }
+            - { name: VHOST, value: {{ $b.rabbitmq.vhost | urlquery | quote }} }
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "AMQP_URL" "key" "COA_AMQP_URL" "secret" $secret) | nindent 12 }}
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "RABBITMQ_USERNAME" "secret" $secret "optional" true) | nindent 12 }}
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "RABBITMQ_PASSWORD" "secret" $secret "optional" true) | nindent 12 }}
+            - name: QUEUES
+              value: "{{ range $b.rabbitmq.queues }}{{ printf "%s-%s " $prefix . }}{{ end }}"
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              # Management credentials default to the user in COA_AMQP_URL.
+              creds=$(printf '%s' "$AMQP_URL" | sed -nE 's#^amqps?://([^@/]+)@.*#\1#p')
+              USER=${RABBITMQ_USERNAME:-${creds%%:*}}
+              PASS=${RABBITMQ_PASSWORD:-${creds#*:}}
+              mq() { curl -sf -u "$USER:$PASS" -H 'content-type: application/json' "$@"; }
+              until mq -o /dev/null "$MGMT_URL/api/overview"; do echo "waiting for rabbitmq"; sleep 5; done
+              # Same topology as coa_common.message_bus (_declare_queue): a redeclare
+              # with different arguments would fail with PRECONDITION_FAILED.
+              mq -X PUT "$MGMT_URL/api/exchanges/$VHOST/coa.dlx" -d '{"type":"direct","durable":true}' -o /dev/null
+              mq -X PUT "$MGMT_URL/api/exchanges/$VHOST/coa.events" -d '{"type":"topic","durable":true}' -o /dev/null
+              for name in $QUEUES; do
+                mq -X PUT "$MGMT_URL/api/queues/$VHOST/$name.dlq" -d '{"durable":true}' -o /dev/null
+                mq -X POST "$MGMT_URL/api/bindings/$VHOST/e/coa.dlx/q/$name.dlq" -d "{\"routing_key\":\"$name\"}" -o /dev/null
+                mq -X PUT "$MGMT_URL/api/queues/$VHOST/$name" \
+                  -d "{\"durable\":true,\"arguments\":{\"x-dead-letter-exchange\":\"coa.dlx\",\"x-dead-letter-routing-key\":\"$name\"}}" -o /dev/null
+                echo "queue $name (+ $name.dlq)"
+              done
+        {{- end }}
+      containers:
+        - name: done
+          image: {{ .Values.global.toolImages.busybox }}
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          command: [/bin/sh, -c, "echo bootstrap complete"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

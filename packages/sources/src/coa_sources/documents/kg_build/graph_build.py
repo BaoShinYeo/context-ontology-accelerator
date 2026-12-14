@@ -107,6 +107,7 @@ import structlog
 from botocore.exceptions import ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from botocore.parsers import ResponseParserError
+from coa_common import onprem_lexical
 from coa_common.config import resolve_region
 from coa_common.constants import (
     CANCELLATION_STATE_NONE,
@@ -137,10 +138,12 @@ from coa_common.constants import (
     validate_id,
     validate_namespace_scoped_key,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.embeddings import make_llama_index_embedding
 from coa_common.language_tags import describe_language, needs_language_instruction
 from coa_common.logging import setup_logging
+from coa_common.platform import is_onprem
 from coa_common.s3 import get_s3_client, list_objects, read_file_bytes
 from coa_control_plane_server.models.source_status import SourceStatus
 
@@ -415,7 +418,7 @@ class CommitOutcomeUnknownError(RuntimeError):
 
 
 def _update_source_for_run(
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     key: dict[str, str],
     update_fields: dict[str, object],
     *,
@@ -570,12 +573,12 @@ def _run_fence_check(table: str, key: dict[str, str], run_id: str, generation: i
     resource must not be shared between threads. The DAO is built on the
     first beat, so a task whose heartbeat is disabled never creates it.
     """
-    dao: DynamoDBDAO | None = None
+    dao: DatastoreDAO | None = None
 
     def _check() -> bool:
         nonlocal dao
         if dao is None:
-            dao = DynamoDBDAO(table, region=AWS_REGION)
+            dao = build_dao(table, region=AWS_REGION)
         return _owns_run(dao.get(key, consistent_read=True), run_id, generation)
 
     return _check
@@ -658,7 +661,7 @@ def _committed_pointer_is_original(item: dict, previous: str) -> bool:
 
 
 def _reconcile_commit(
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     key: dict[str, str],
     previous: str,
     commit_error: BaseException,
@@ -705,7 +708,7 @@ def _reconcile_commit(
     raise _commit_outcome_unknown(last_error) from last_error
 
 
-def _commit_run(ddb: DynamoDBDAO, key: dict[str, str]) -> None:
+def _commit_run(ddb: DatastoreDAO, key: dict[str, str]) -> None:
     """Atomically publish this run under its run fence and prior committed pointer.
 
     The conditional update is idempotent and retried only after a strong read
@@ -1524,7 +1527,13 @@ def _setup_graphrag(tenant_id: str):
         model_id=BEDROCK_EMBED_MODEL_ID, dimensions=BEDROCK_EMBED_DIMENSIONS, region=AWS_REGION
     )
     GraphRAGConfig.embed_dimensions = BEDROCK_EMBED_DIMENSIONS
-    if BEDROCK_MODEL_ARN:
+    if is_onprem():
+        from coa_common.llm_gateway import gateway_llama_index_llm
+
+        GraphRAGConfig.extraction_llm = gateway_llama_index_llm(
+            max_tokens=EXTRACTION_MAX_TOKENS, timeout_s=EXTRACTION_TIMEOUT_SECONDS
+        )
+    elif BEDROCK_MODEL_ARN:
         # Pass the extraction LLM as an INSTANCE: to_llm() reads only
         # model/temperature/max_tokens/region_name/profile_name from the JSON form
         # and drops the timeout, leaving BedrockConverse's 60s default.
@@ -1571,13 +1580,17 @@ def _setup_graphrag(tenant_id: str):
     if USE_BATCH_INFERENCE:
         GraphRAGConfig.extraction_batch_size = EXTRACTION_BATCH_SIZE
 
-    neptune_endpoint = _require_env("NEPTUNE_ENDPOINT")
-    opensearch_endpoint = _require_env("OPENSEARCH_ENDPOINT")
+    if is_onprem():
+        graph_store_uri = onprem_lexical.graph_store_uri()
+        vector_store_uri = onprem_lexical.vector_store_uri()
+    else:
+        neptune_endpoint = _require_env("NEPTUNE_ENDPOINT")
+        opensearch_endpoint = _require_env("OPENSEARCH_ENDPOINT")
 
-    neptune_host = neptune_endpoint.replace("wss://", "").replace("https://", "").rstrip("/")
-    opensearch_host = opensearch_endpoint.replace("https://", "").replace("http://", "").rstrip("/")
-    graph_store_uri = f"neptune-db://{neptune_host}:8182"
-    vector_store_uri = f"aoss://{opensearch_host}:443"
+        neptune_host = neptune_endpoint.replace("wss://", "").replace("https://", "").rstrip("/")
+        opensearch_host = opensearch_endpoint.replace("https://", "").replace("http://", "").rstrip("/")
+        graph_store_uri = f"neptune-db://{neptune_host}:8182"
+        vector_store_uri = f"aoss://{opensearch_host}:443"
 
     logger.info(
         "GraphRAG config",
@@ -1782,7 +1795,7 @@ def _run_continuous(
     vector_store_uri: str,
     tenant_id: str,
     indexing_config,
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     ddb_key: dict,
     progress_monitor,
 ) -> tuple[int, int]:
@@ -1851,10 +1864,35 @@ def _stage_failure_message(code: str) -> str:
     return f"{code}: {_STAGE_FAILURE_TEXT.get(code, 'processing failed')}; see the service logs for details."
 
 
+def _check_pgvector_health(ddb: DatastoreDAO, ddb_key: dict) -> bool:
+    """On-prem vector store check: the pgvector database answers and has the extension."""
+    try:
+        import psycopg2
+
+        conn = psycopg2.connect(onprem_lexical.pgvector_dsn())
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+                if cursor.fetchone() is None:
+                    raise RuntimeError("the pgvector extension is not installed in the vector database")
+        finally:
+            conn.close()
+        logger.info("Vector store health check passed")
+        return True
+    except Exception:
+        logger.error("Vector store health check failed", error=traceback.format_exc())
+        _update_source_for_run(
+            ddb,
+            ddb_key,
+            {"status": SourceStatus.SCAN_FAILED, "errorMessage": _stage_failure_message("SCAN_FAILED_VECTOR_STORE")},
+        )
+        return False
+
+
 def _check_backend_health(
     graph_store_uri: str,
     vector_store_uri: str,
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     ddb_key: dict,
 ) -> bool:
     """Verify graph store and vector store are reachable before starting the build.
@@ -1880,7 +1918,9 @@ def _check_backend_health(
         )
         return False
 
-    # --- Vector store (AOSS) health check ---
+    # --- Vector store (AOSS; pgvector on onprem) health check ---
+    if is_onprem():
+        return _check_pgvector_health(ddb, ddb_key)
     try:
         from graphrag_toolkit.lexical_graph.storage.vector.opensearch_vector_indexes import (
             create_os_client,
@@ -1918,7 +1958,7 @@ def _run_separated(
     bucket_name: str,
     namespace_id: str,
     doc_source_id: str,
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     ddb_key: dict,
     progress_monitor,
 ) -> tuple[int, int]:
@@ -2083,7 +2123,7 @@ def main() -> None:
         generation=generation,
     )
 
-    ddb = DynamoDBDAO(ddb_table, region=AWS_REGION)
+    ddb = build_dao(ddb_table, region=AWS_REGION)
     ddb_key = {"PK": f"NS#{namespace_id}", "SK": f"SRC#{doc_source_id}"}
 
     # Ownership check before this task touches metrics, Neptune or OpenSearch.

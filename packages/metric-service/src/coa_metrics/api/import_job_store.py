@@ -19,6 +19,7 @@ from typing import Any
 import boto3
 import structlog
 from botocore.exceptions import BotoCoreError, ClientError
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 
 from coa_metrics.api.import_s3_key import is_immutable_version
 
@@ -360,7 +361,9 @@ class OffsetClaim:
 def _get_table():
     global _dynamodb  # noqa: PLW0603
     if _dynamodb is None:
-        _dynamodb = boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1"))
+        _dynamodb = onprem_dynamodb_resource() or boto3.resource(
+            "dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1")
+        )
     return _dynamodb.Table(_TABLE_NAME)
 
 

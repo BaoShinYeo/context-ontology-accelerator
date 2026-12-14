@@ -42,7 +42,7 @@ def _event(namespace_id: str = VALID_NS_ID, body: dict | None = None) -> dict:
 
 
 class TestCreateGrant:
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_creates_grant_successfully(self, mock_dao_cls):
         mock_roles_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -66,7 +66,7 @@ class TestCreateGrant:
         assert pk == f"Namespace::{VALID_NS_ID}#User::alice@company.com"
         assert sk == "ROLE#analyst"
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_creates_grant_with_special_characters_in_email(self, mock_dao_cls):
         """Verify that emails with special characters are URL-encoded in principalKey.
 
@@ -92,7 +92,7 @@ class TestCreateGrant:
         assert item["principalRoleKey"] == "User::foo%2B123@amazon.com#ROLE#analyst"
         assert item["principalId"] == "foo+123@amazon.com"
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_creates_grant_with_overrides(self, mock_dao_cls):
         mock_roles_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -127,7 +127,7 @@ class TestCreateGrant:
         assert grant["columnDenylist"] == {"customers": ["ssn"]}
         assert grant["allowedMetrics"] == ["revenue"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_declared_empty_overrides_are_persisted(self, mock_dao_cls):
         """An empty tableAllowlist means deny-all and is persisted; an absent field means unrestricted."""
         mock_roles_dao = MagicMock()
@@ -158,7 +158,7 @@ class TestCreateGrant:
         assert grant["tableAllowlist"] == []
         assert grant["allowedMetrics"] == []
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_omitted_overrides_are_not_persisted(self, mock_dao_cls):
         """The counterpart: absence really does mean unrestricted (None)."""
         mock_roles_dao = MagicMock()
@@ -182,7 +182,7 @@ class TestCreateGrant:
         for opt in ("tableAllowlist", "columnDenylist", "allowedMetrics"):
             assert opt not in item
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_duplicate_grant_returns_409(self, mock_dao_cls):
         mock_roles_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -201,7 +201,7 @@ class TestCreateGrant:
         body = json.loads(resp["body"])
         assert "already exists" in body["message"].lower()
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_role_not_found_returns_404(self, mock_dao_cls):
         mock_roles_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -243,7 +243,7 @@ class TestCreateGrant:
             "x" * 257,
         ],
     )
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_malformed_principal_id_returns_400(self, mock_dao_cls, bad_id):
         resp = handler(
             _event(body={"principalType": "User", "principalId": bad_id, "role": "analyst"}),
@@ -275,7 +275,7 @@ class TestCreateGrant:
 
 
 class TestCreateGrantKeySize:
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_principal_too_long_once_encoded_is_400_not_a_write(self, mock_dao_cls):
         """120 CJK characters pass the 256-char principalId bound but percent-encode
         past DynamoDB's 1024-byte sort-key limit; reject before writing."""
@@ -292,7 +292,7 @@ class TestCreateGrantKeySize:
         assert "too long" in json.loads(resp["body"])["message"]
         mock_mappings_dao.put.assert_not_called()
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_principal_whose_grant_id_could_not_be_revoked_is_400(self, mock_dao_cls):
         """80 CJK characters fit DynamoDB, but the grant id would exceed the revoke
         request path limit, so the grant could never be deleted through the API."""
@@ -308,7 +308,7 @@ class TestCreateGrantKeySize:
         assert resp["statusCode"] == 400
         mock_mappings_dao.put.assert_not_called()
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_long_ascii_principal_within_key_limits_is_created(self, mock_dao_cls):
         mock_roles_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -336,70 +336,70 @@ class TestCreateGrantOverrideValidation:
         body.update(overrides)
         return body
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_table_allowlist_string_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(tableAllowlist="orders")), None)
         assert resp["statusCode"] == 400
         assert "tableAllowlist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_table_allowlist_dict_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(tableAllowlist={"orders": True})), None)
         assert resp["statusCode"] == 400
         assert "tableAllowlist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_table_allowlist_with_non_string_member_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(tableAllowlist=["orders", 123])), None)
         assert resp["statusCode"] == 400
         assert "tableAllowlist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_column_denylist_list_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(columnDenylist=["ssn", "password"])), None)
         assert resp["statusCode"] == 400
         assert "columnDenylist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_column_denylist_string_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(columnDenylist="ssn")), None)
         assert resp["statusCode"] == 400
         assert "columnDenylist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_column_denylist_value_not_list_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(columnDenylist={"customers": "ssn"})), None)
         assert resp["statusCode"] == 400
         assert "columnDenylist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_column_denylist_value_with_non_string_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(columnDenylist={"customers": ["ssn", 42]})), None)
         assert resp["statusCode"] == 400
         assert "columnDenylist" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_allowed_metrics_string_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(allowedMetrics="revenue")), None)
         assert resp["statusCode"] == 400
         assert "allowedMetrics" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_allowed_metrics_with_non_string_member_returns_400(self, mock_dao_cls):
         mock_dao_cls.side_effect = [MagicMock(), MagicMock()]
         resp = handler(_event(body=self._valid_body(allowedMetrics=["revenue", None])), None)
         assert resp["statusCode"] == 400
         assert "allowedMetrics" in json.loads(resp["body"])["message"]
 
-    @patch("coa_control_plane.grants.create_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_handler.build_dao")
     def test_invalid_overrides_do_not_write_to_dynamodb(self, mock_dao_cls):
         mock_roles_dao = MagicMock()
         mock_mappings_dao = MagicMock()

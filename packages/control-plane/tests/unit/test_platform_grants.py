@@ -47,7 +47,7 @@ def _create_event(body: dict | None, caller: str = "admin@company.com") -> dict:
 
 
 class TestCreatePlatformGrant:
-    @patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
     def test_create_success(self, mock_dao_cls):
         roles_dao = MagicMock()
         mappings_dao = MagicMock()
@@ -82,7 +82,7 @@ class TestCreatePlatformGrant:
         assert written["resourceRoleKey"] == "Platform::GLOBAL#ROLE#platform-admin"
         assert decode_grant_id(grant["grantId"]) == (written["PK"], written["SK"])
 
-    @patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
     def test_create_with_special_characters_in_email(self, mock_dao_cls):
         """Special characters are URL-encoded in principalKey to match the authorizer."""
         roles_dao = MagicMock()
@@ -103,7 +103,7 @@ class TestCreatePlatformGrant:
         assert written["principalRoleKey"] == "User::foo%2B123@amazon.com#ROLE#platform-admin"
         assert written["principalId"] == "foo+123@amazon.com"
 
-    @patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
     def test_default_baseline_policy_is_not_grantable(self, mock_dao_cls):
         """``default`` exists under PK=GLOBAL as the baseline policy bundle, so the
         existence check alone would accept it; granting it would give the
@@ -121,7 +121,7 @@ class TestCreatePlatformGrant:
         assert "not assignable" in json.loads(resp["body"])["message"]
         mappings_dao.put.assert_not_called()
 
-    @patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
     def test_role_not_found_returns_404(self, mock_dao_cls):
         roles_dao = MagicMock()
         mappings_dao = MagicMock()
@@ -135,7 +135,7 @@ class TestCreatePlatformGrant:
         assert resp["statusCode"] == 404
         mappings_dao.put.assert_not_called()
 
-    @patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
     def test_duplicate_returns_409(self, mock_dao_cls):
         roles_dao = MagicMock()
         mappings_dao = MagicMock()
@@ -226,7 +226,7 @@ def _list_event(query_params: dict | None = None) -> dict:
 
 
 class TestListPlatformGrants:
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_list_all_uses_namespace_grants_index(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -259,7 +259,7 @@ class TestListPlatformGrants:
         assert params.index_name == "NamespaceGrantsIndex"
         assert params.expression_values[":nk"] == "NS#GLOBAL"
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_list_by_principal_uses_principal_index_scoped_to_platform(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -273,7 +273,7 @@ class TestListPlatformGrants:
         assert params.expression_values[":pk"] == "User::alice@company.com"
         assert params.expression_values[":rp"] == "Platform::GLOBAL#"
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_empty(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -307,7 +307,7 @@ def _token(decoded: object) -> str:
 
 
 class TestListPlatformGrantsPagination:
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_passes_max_results_as_limit(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -317,7 +317,7 @@ class TestListPlatformGrantsPagination:
         assert resp["statusCode"] == 200
         assert dao.query.call_args[0][0].limit == 5
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_returns_next_token_when_more_pages(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -329,7 +329,7 @@ class TestListPlatformGrantsPagination:
         assert "nextToken" in body
         assert json.loads(base64.b64decode(body["nextToken"])) == last_key
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_omits_next_token_on_last_page(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -338,7 +338,7 @@ class TestListPlatformGrantsPagination:
         body = json.loads(list_handler(_list_event(), None)["body"])
         assert "nextToken" not in body
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_decodes_next_token_into_start_key(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -350,7 +350,7 @@ class TestListPlatformGrantsPagination:
         assert resp["statusCode"] == 200
         assert dao.query.call_args[0][0].exclusive_start_key == start_key
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_principal_filtered_next_token_round_trips(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -376,7 +376,7 @@ class TestListPlatformGrantsPagination:
             _PLATFORM_PRINCIPAL_KEY,
         ],
     )
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_malformed_next_token_returns_400_without_query(self, mock_dao_cls, decoded):
         resp = list_handler(_list_event({"nextToken": _token(decoded)}), None)
         assert resp["statusCode"] == 400
@@ -395,7 +395,7 @@ class TestListPlatformGrantsPagination:
         query = {"principal": "User::alice@company.com", "nextToken": _token(decoded)}
         assert list_handler(_list_event(query), None)["statusCode"] == 400
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_start_key_rejected_by_dynamodb_returns_400(self, mock_dao_cls):
         mock_dao_cls.return_value.query.side_effect = ClientError(
             {"Error": {"Code": "ValidationException", "Message": "The provided starting key is invalid"}}, "Query"
@@ -404,7 +404,7 @@ class TestListPlatformGrantsPagination:
         assert resp["statusCode"] == 400
         assert "starting key" not in resp["body"]
 
-    @patch("coa_control_plane.grants.list_platform_grants_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_platform_grants_handler.build_dao")
     def test_validation_error_without_next_token_stays_500(self, mock_dao_cls):
         mock_dao_cls.return_value.query.side_effect = ClientError(
             {"Error": {"Code": "ValidationException", "Message": "bad"}}, "Query"
@@ -438,7 +438,7 @@ def _delete_event(grant_id: str) -> dict:
 
 
 class TestDeletePlatformGrant:
-    @patch("coa_control_plane.grants.delete_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.delete_platform_grant_handler.build_dao")
     def test_delete_success(self, mock_dao_cls):
         dao = MagicMock()
         mock_dao_cls.return_value = dao
@@ -451,7 +451,7 @@ class TestDeletePlatformGrant:
             {"PK": "Platform::GLOBAL#User::alice@company.com", "SK": "ROLE#platform-admin"}
         )
 
-    @patch("coa_control_plane.grants.delete_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.delete_platform_grant_handler.build_dao")
     def test_delete_nonexistent_returns_404(self, mock_dao_cls):
         """A grant id that decodes to a platform key but does not exist → 404."""
         dao = MagicMock()
@@ -463,7 +463,7 @@ class TestDeletePlatformGrant:
         assert resp["statusCode"] == 404
         dao.delete.assert_not_called()
 
-    @patch("coa_control_plane.grants.delete_platform_grant_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.delete_platform_grant_handler.build_dao")
     def test_rejects_namespace_grant(self, mock_dao_cls):
         """A namespace grant id must not be revokable via the platform endpoint."""
         dao = MagicMock()
@@ -522,7 +522,7 @@ class TestGrantsRouterPlatformRoutes:
 
 
 @pytest.mark.unit
-@patch("coa_control_plane.grants.create_platform_grant_handler.DynamoDBDAO")
+@patch("coa_control_plane.grants.create_platform_grant_handler.build_dao")
 def test_create_platform_grant_principal_too_long_once_encoded_is_400(mock_dao_cls):
     roles_dao = MagicMock()
     mappings_dao = MagicMock()

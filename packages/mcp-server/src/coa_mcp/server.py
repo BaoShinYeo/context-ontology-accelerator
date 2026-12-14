@@ -36,6 +36,7 @@ from coa_common.constants import (
     PAGINATION_TOKEN_MAX_LENGTH,
     SEGMENT_RESOURCE,
 )
+from coa_common.platform import is_onprem
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
@@ -105,9 +106,14 @@ def _get_cm_client() -> ContextManagerClient:
     """Lazy-init the Context Manager HTTP client for execution tools.
 
     Resolves the CM runtime ARN from the CM_RUNTIME_ARN env var (set by CDK
-    from SSM at deploy time).
+    from SSM at deploy time). On-prem the CM is a plain HTTP service at COA_SERVE_URL.
     """
     global _cm_client
+    if _cm_client is None and is_onprem():
+        serve_url = os.environ.get("COA_SERVE_URL", "").rstrip("/")
+        if not serve_url:
+            raise RuntimeError("COA_SERVE_URL env var not set. On-prem the MCP server calls the Context Manager there.")
+        _cm_client = ContextManagerClient(url=f"{serve_url}/invocations")
     if _cm_client is None:
         cm_arn = os.environ.get("CM_RUNTIME_ARN", "")
         if not cm_arn:

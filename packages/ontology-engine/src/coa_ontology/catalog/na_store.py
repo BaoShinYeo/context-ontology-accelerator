@@ -36,6 +36,7 @@ from typing import Any
 import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
+from coa_common.platform import is_onprem
 
 NA_GRAPH_ID = os.getenv("NA_GRAPH_ID", "local")
 NA_ENDPOINT = os.getenv("NA_ENDPOINT", "")
@@ -122,6 +123,10 @@ def _get_client():
 
 
 def _oc_query(query: str, params: dict | None = None) -> dict:
+    if is_onprem():
+        from coa_ontology.stores.cypher_client import default_client
+
+        return default_client().query(query, params)
     kwargs: dict[str, Any] = {
         "graphIdentifier": NA_GRAPH_ID,
         "queryString": " ".join(query.split()),
@@ -525,11 +530,15 @@ def store_embedding(data: dict, namespace: str | None = None) -> dict:
         },
     )
     padded = _pad_vector(data["vector"])
-    vec_str = ",".join(str(v) for v in padded)
-    _oc_query(
-        f"MATCH (e) WHERE id(e) = $nid CALL neptune.algo.vectors.upsert(e, [{vec_str}]) YIELD success RETURN success",
-        {"nid": nid},
-    )
+    if is_onprem():
+        _oc_query("MATCH (e:Embedding) WHERE e.`~id` = $nid SET e.embedding = $vec", {"nid": nid, "vec": padded})
+    else:
+        vec_str = ",".join(str(v) for v in padded)
+        _oc_query(
+            f"MATCH (e) WHERE id(e) = $nid "
+            f"CALL neptune.algo.vectors.upsert(e, [{vec_str}]) YIELD success RETURN success",
+            {"nid": nid},
+        )
     # Link to entity node if it exists (namespace-scoped)
     label = "Class" if data["entity_type"] == "class" else "Property"
     _oc_query(
@@ -597,6 +606,16 @@ def store_embeddings_batch(items: list[dict], namespace: str | None = None) -> l
     # Batch vector upserts with inline UNWIND (NA needs literal lists, not param refs)
     CHUNK = 20
     for i in range(0, len(items), CHUNK):
+        if is_onprem():
+            vectors = [
+                {"id": r["nid"], "embedding": _pad_vector(d["vector"])}
+                for d, r in zip(items[i : i + CHUNK], rows[i : i + CHUNK], strict=False)
+            ]
+            _oc_query(
+                "UNWIND $rows AS r MATCH (e:Embedding) WHERE e.`~id` = r.id SET e.embedding = r.embedding",
+                {"rows": vectors},
+            )
+            continue
         chunk = [
             (r["nid"], _pad_vector(d["vector"]))
             for d, r in zip(items[i : i + CHUNK], rows[i : i + CHUNK], strict=False)
@@ -674,11 +693,13 @@ def get_embeddings_for_entity(
         params,
     )
     results = []
+    vector_read = (
+        "MATCH (e:Embedding) WHERE e.`~id` = $nid RETURN e.embedding AS embedding"
+        if is_onprem()
+        else "MATCH (e) WHERE id(e) = $nid CALL neptune.algo.vectors.get(e) YIELD embedding RETURN embedding"
+    )
     for r in res.get("results", []):
-        vec_res = _oc_query(
-            "MATCH (e) WHERE id(e) = $nid CALL neptune.algo.vectors.get(e) YIELD embedding RETURN embedding",
-            {"nid": r["nid"]},
-        )
+        vec_res = _oc_query(vector_read, {"nid": r["nid"]})
         vec = vec_res.get("results", [{}])[0].get("embedding", [])
         results.append({**r, "vector": vec[: r.get("dimensions", len(vec))]})
     return results
@@ -780,6 +801,8 @@ def search_nearest(
     """
     ns = _ns(namespace)
     padded = _pad_vector(vector)
+    if is_onprem():
+        return _search_nearest_exact(padded, embedding_type, model_id, entity_type, ontology_id, top_k, ns)
     vec_str = ",".join(str(v) for v in padded)
 
     # Compose the vertex filter: an andAll over equals clauses for
@@ -817,6 +840,54 @@ def search_nearest(
         # through the Python layer for the per-row math.
         f" (1 - score / 2) AS score"
         f" ORDER BY score DESC",
+    )
+    return res.get("results", [])
+
+
+def _search_nearest_exact(
+    vector: list[float],
+    embedding_type: str,
+    model_id: str,
+    entity_type: str,
+    ontology_id: str | None,
+    top_k: int,
+    ns: str,
+) -> list[dict]:
+    """``search_nearest`` on Neo4j: an exact, filtered cosine scan.
+
+    Neo4j's vector index cannot pre-filter, so a top-k over it followed by the
+    tenant/model filters could return fewer than ``top_k`` matches. The filtered
+    candidate set is one namespace's ontology embeddings, small enough to scan.
+    ``vector.similarity.cosine`` answers ``(1 + cos) / 2``; the score is mapped back
+    to raw cosine in ``[-1, 1]`` like the Neptune Analytics path.
+    """
+    wheres = [
+        "e.embedding_type = $embtype",
+        "e.entity_type = $etype",
+        "e.model_id = $mid",
+        "e.namespace = $ns",
+        "e.embedding IS NOT NULL",
+    ]
+    params: dict[str, Any] = {
+        "embtype": embedding_type,
+        "etype": entity_type,
+        "mid": model_id,
+        "ns": ns,
+        "vec": vector,
+        "k": int(top_k),
+    }
+    if ontology_id is not None:
+        wheres.append("e.ontology_id = $oid")
+        params["oid"] = ontology_id
+    res = _oc_query(
+        f"MATCH (e:Embedding) WHERE {' AND '.join(wheres)}"
+        " WITH e, vector.similarity.cosine(e.embedding, $vec) AS similarity"
+        " RETURN e.`~id` AS node_id, e.namespace AS namespace, e.entity_uri AS entity_uri,"
+        " e.ontology_id AS ontology_id, e.entity_type AS entity_type,"
+        " e.embedding_type AS embedding_type, e.model_id AS model_id, e.dimensions AS dimensions,"
+        " (2 * similarity - 1) AS score"
+        " ORDER BY score DESC LIMIT $k",
+        params,
     )
     return res.get("results", [])
 

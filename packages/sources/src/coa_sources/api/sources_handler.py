@@ -52,11 +52,13 @@ from coa_common.constants import (
     validate_namespace_id,
     validate_source_id,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
 from coa_common.dao.base import QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.idempotency import idempotent_create
 from coa_common.language_tags import LanguageTagError
 from coa_common.logging import setup_logging
+from coa_common.message_bus import MessageBusError, get_message_bus
 from coa_common.metrics import emit_metric
 from coa_common.neptune_endpoints import (
     GRAPH_CLUSTER_CLAIM_ATTR,
@@ -64,6 +66,7 @@ from coa_common.neptune_endpoints import (
     graph_cluster_claim_release,
     is_graph_cluster_claim_pk,
 )
+from coa_common.platform import is_onprem
 from coa_common.response import api_response, iso_to_epoch, modeled_error_headers
 from coa_common.s3 import regional_s3_client
 from coa_control_plane_server.models.create_source_input import CreateSourceInput
@@ -94,6 +97,7 @@ from coa_sources.database.databricks import (
 )
 from coa_sources.database.glue_ownership import release_platform_catalog
 from coa_sources.database.graph_verify import REACHABILITY_SCAN_TYPE, verify_message
+from coa_sources.database.pipeline import trino_federation
 from coa_sources.database.rescan_backup import BACKUP_SCAN_JOB_FIELD
 from coa_sources.database.scan_run import CURRENT_SCAN_JOB_FIELD
 from coa_sources.database.sub_types import (
@@ -187,39 +191,39 @@ _DETAIL_CONFIG_KEYS: dict[str, str] = {
 _FALLBACK_CONFIG_KEY = "glueConfiguration"
 
 
-_dao: DynamoDBDAO | None = None
-_scan_dao: DynamoDBDAO | None = None
-_ns_dao: DynamoDBDAO | None = None
+_dao: DatastoreDAO | None = None
+_scan_dao: DatastoreDAO | None = None
+_ns_dao: DatastoreDAO | None = None
 _sqs = None
 _s3 = None
 _sfn = None
 _sts = None
 
 
-def _get_dao() -> DynamoDBDAO:
+def _get_dao() -> DatastoreDAO:
     global _dao
     if _dao is None:
         if not _SOURCES_TABLE:
             raise RuntimeError("SOURCES_TABLE env var not set")
-        _dao = DynamoDBDAO(_SOURCES_TABLE, region=_AWS_REGION)
+        _dao = build_dao(_SOURCES_TABLE, region=_AWS_REGION)
     return _dao
 
 
-def _get_scan_dao() -> DynamoDBDAO:
+def _get_scan_dao() -> DatastoreDAO:
     global _scan_dao
     if _scan_dao is None:
         if not _SOURCE_SCAN_JOBS_TABLE:
             raise RuntimeError("SOURCE_SCAN_JOBS_TABLE env var not set")
-        _scan_dao = DynamoDBDAO(_SOURCE_SCAN_JOBS_TABLE, region=_AWS_REGION)
+        _scan_dao = build_dao(_SOURCE_SCAN_JOBS_TABLE, region=_AWS_REGION)
     return _scan_dao
 
 
-def _get_ns_dao() -> DynamoDBDAO:
+def _get_ns_dao() -> DatastoreDAO:
     global _ns_dao
     if _ns_dao is None:
         if not _NAMESPACES_TABLE:
             raise RuntimeError("NAMESPACES_TABLE env var not set")
-        _ns_dao = DynamoDBDAO(_NAMESPACES_TABLE, region=_AWS_REGION)
+        _ns_dao = build_dao(_NAMESPACES_TABLE, region=_AWS_REGION)
     return _ns_dao
 
 
@@ -1335,6 +1339,13 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
         # rather than read off the row, so a stored value cannot redirect a delete.
         expected_name = derive_catalog_name(source_id)
 
+        # On-prem a source owns one Trino catalog and none of the AWS resources below.
+        onprem = is_onprem()
+        if onprem and not trino_federation.teardown(
+            item, namespace_id=namespace_id, source_id=source_id, expected_name=expected_name
+        ):
+            return api_response(500, {"error": "Failed to remove the Trino catalog; deletion not completed"})
+
         # A connector-backed source owns a top-level LAMBDA-type Athena data
         # catalog, removed with a plain athena:DeleteDataCatalog. This must run
         # BEFORE the federated-teardown block below, which must exclude these
@@ -1346,7 +1357,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
         # from an environment variable, and discovering it absent afterwards would
         # orphan the parameter and make every retry fail.
         databricks_parameter_name = ""
-        if sub_type == SourceSubType.DATABRICKS_SQL_WAREHOUSE:
+        if sub_type == SourceSubType.DATABRICKS_SQL_WAREHOUSE and not onprem:
             try:
                 databricks_parameter_name = config_parameter_name(expected_name)
             except DatabricksConfigError:
@@ -1365,7 +1376,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
                     },
                 )
 
-        if sub_type in CONNECTOR_BACKED_SUB_TYPES:
+        if sub_type in CONNECTOR_BACKED_SUB_TYPES and not onprem:
             # Scoped to the sub-type whose CREATE writes the tag. For CUSTOM_CONNECTOR it
             # would spend a ListTagsForResource to learn nothing, and would turn a missing
             # athena:ListTagsForResource grant into a 500 on every existing source's delete.
@@ -1437,6 +1448,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
             (sub_type in FEDERATED_TEARDOWN_SUB_TYPES or not sub_type)
             and (glue_conn or athena_cat)
             and _FEDERATION_PROVISIONER_ROLE_ARN
+            and not onprem
         ):
             try:
                 admin_session = _federation_provisioner_session(session_prefix="delete", source_id=source_id)
@@ -1463,7 +1475,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
         # federated teardown because a teardown that fails answers 500 and the
         # source stays — revoking its grant first would leave a surviving source
         # unqueryable.
-        if sub_type == SourceSubType.GLUE_DATABASE.value:
+        if sub_type == SourceSubType.GLUE_DATABASE.value and not onprem:
             _revoke_native_lf_grant(item=item, namespace_id=namespace_id, source_id=source_id)
 
         # Before the handoff: the source sits DELETING for as long as teardown
@@ -1490,9 +1502,9 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
                 return api_response(500, {"error": "Internal server error"})
 
             try:
-                _get_sqs().send_message(
-                    QueueUrl=_SOURCE_DELETE_QUEUE_URL,
-                    MessageBody=json.dumps(
+                get_message_bus(sqs_client=_get_sqs()).publish(
+                    _SOURCE_DELETE_QUEUE_URL,
+                    json.dumps(
                         {
                             "namespace_id": namespace_id,
                             "source_id": source_id,
@@ -1501,7 +1513,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
                         }
                     ),
                 )
-            except ClientError:
+            except (ClientError, MessageBusError):
                 # The row stays DELETING with no worker coming, which is a lie.
                 # Mark it DELETE_FAILED so the source is visibly stuck and can be
                 # retried, rather than silently frozen mid-delete.
@@ -1667,7 +1679,7 @@ def _release_graph_cluster_claim(namespace_id: str, source_id: str, claim_pk: st
         logger.warning("graph_cluster_claim_release_failed", source_id=source_id, namespace_id=namespace_id)
 
 
-def _other_source_holds_claim(dao: DynamoDBDAO, namespace_id: str, source_id: str, claim_pk: str) -> bool:
+def _other_source_holds_claim(dao: DatastoreDAO, namespace_id: str, source_id: str, claim_pk: str) -> bool:
     start: dict[str, Any] | None = None
     while True:
         page = dao.query(
@@ -1747,7 +1759,7 @@ def _stop_exact_execution(execution_arn: str, source_id: str, run_id: str, gener
 
 
 def _finalize_stop_status(
-    dao: DynamoDBDAO,
+    dao: DatastoreDAO,
     source_key: dict[str, str],
     source_id: str,
     run_id: str,
@@ -1803,7 +1815,7 @@ def _cleanup_execution_arn(name: str) -> str:
 
 
 def _advance_stop_cleanup_attempt(
-    dao: DynamoDBDAO, source_key: dict[str, str], source_id: str, run_id: str, generation: int, attempt: int
+    dao: DatastoreDAO, source_key: dict[str, str], source_id: str, run_id: str, generation: int, attempt: int
 ) -> dict[str, Any] | None:
     """Move a ``STOPPING`` source whose cleanup attempt closed to the next attempt.
 
@@ -1834,7 +1846,7 @@ def _advance_stop_cleanup_attempt(
     return dao.get(source_key, consistent_read=True)
 
 
-def _start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DynamoDBDAO) -> bool:
+def _start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DatastoreDAO) -> bool:
     """Start (or re-attach to) the run cleanup execution of a STOPPING source.
 
     The name is derived from run, generation and cleanup attempt and the input
@@ -1853,7 +1865,7 @@ def _start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any],
     return started
 
 
-def _try_start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DynamoDBDAO) -> bool:
+def _try_start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DatastoreDAO) -> bool:
     if not _RUN_CLEANUP_STATE_MACHINE_ARN:
         logger.error("run_cleanup_state_machine_not_configured", source_id=source_id)
         return False
@@ -1914,7 +1926,7 @@ def _try_start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, A
 
 
 def _restart_stop_cleanup(
-    dao: DynamoDBDAO, source_key: dict[str, str], item: dict[str, Any], namespace_id: str, source_id: str
+    dao: DatastoreDAO, source_key: dict[str, str], item: dict[str, Any], namespace_id: str, source_id: str
 ) -> dict[str, Any]:
     """A stop on ``STOPPING`` or ``STOP_FAILED`` with the same run (re)starts the cleanup.
 
@@ -2176,7 +2188,7 @@ def _handle_stop_ingestion(event: dict[str, Any], namespace_id: str, source_id: 
 
 
 def _restore_document_rescan_failure(
-    dao: DynamoDBDAO,
+    dao: DatastoreDAO,
     source_key: dict[str, str],
     source_id: str,
     run_id: str,
@@ -2413,10 +2425,7 @@ def _handle_rescan(
             # Shape the response before enqueueing: once SQS accepts the message
             # the run is live and must not be rolled back by a later failure.
             response_item = _item_to_detail(updated_item)
-            _get_sqs().send_message(
-                QueueUrl=_INGESTION_QUEUE_URL,
-                MessageBody=json.dumps(sqs_body, default=str),
-            )
+            get_message_bus(sqs_client=_get_sqs()).publish(_INGESTION_QUEUE_URL, json.dumps(sqs_body, default=str))
         except Exception:
             # Any failure after the claim (read, config, serialization, enqueue)
             # must release it, or the source stays REGISTERED with no run behind it.
@@ -2546,9 +2555,9 @@ def _handle_rescan(
             return api_response(500, {"error": "Internal server error"})
 
         try:
-            _get_sqs().send_message(
-                QueueUrl=_SCAN_QUEUE_URL,
-                MessageBody=json.dumps(
+            get_message_bus(sqs_client=_get_sqs()).publish(
+                _SCAN_QUEUE_URL,
+                json.dumps(
                     {
                         # The trigger derives the bare sourceId from this for the
                         # execution input, where the state machine's SCAN_FAILED step
@@ -2566,7 +2575,7 @@ def _handle_rescan(
                     }
                 ),
             )
-        except ClientError:
+        except (ClientError, MessageBusError):
             logger.exception("sqs_send_failed", source_id=source_id)
             # Nothing will ever run this scan, and no state machine started, so the
             # reaper cannot help either. Without this the source sits in SCANNING
@@ -2741,11 +2750,10 @@ def _reverify_graph_source(
         return api_response(500, {"error": "Internal server error"})
 
     try:
-        _get_sqs().send_message(
-            QueueUrl=_GRAPH_VERIFY_QUEUE_URL,
-            MessageBody=verify_message(source_id, namespace_id, scan_job_sk),
+        get_message_bus(sqs_client=_get_sqs()).publish(
+            _GRAPH_VERIFY_QUEUE_URL, verify_message(source_id, namespace_id, scan_job_sk)
         )
-    except (ClientError, BotoCoreError):
+    except (ClientError, BotoCoreError, MessageBusError):
         logger.exception("graph_verify_enqueue_failed", source_id=source_id)
         _release_lock()
         _get_scan_dao().update(

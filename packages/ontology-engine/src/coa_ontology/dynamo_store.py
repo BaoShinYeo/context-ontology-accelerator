@@ -35,6 +35,7 @@ from urllib.parse import quote
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from coa_common.constants import RESOURCE_PREFIX
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.s3 import regional_s3_client
 from coa_control_plane_server.models.proposal_status import ProposalStatus
 
@@ -232,7 +233,7 @@ def write_and_presign_ontology_download(
 def _get_table():
     global _table
     if _table is None:
-        _table = boto3.resource("dynamodb", region_name=REGION).Table(TABLE_NAME)
+        _table = (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=REGION)).Table(TABLE_NAME)
     return _table
 
 
@@ -267,16 +268,16 @@ _dao = None
 
 
 def _get_dao():
-    """Shared DynamoDBDAO (lib/common) over the same table.
+    """Shared DatastoreDAO (lib/common) over the same table.
 
     Used by the async ingest-job helpers so they get the DAO's reserved-word
     aliasing + condition handling for free instead of hand-rolling it.
     """
     global _dao
     if _dao is None:
-        from coa_common import DynamoDBDAO
+        from coa_common.dao.factory import build_dao
 
-        _dao = DynamoDBDAO(TABLE_NAME, region=REGION)
+        _dao = build_dao(TABLE_NAME, region=REGION)
     return _dao
 
 

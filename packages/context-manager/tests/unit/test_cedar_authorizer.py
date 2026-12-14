@@ -250,7 +250,7 @@ class TestRolePolicyCache:
         """Unit tests never build a real boto3 resource for the cache's DAO."""
         from coa_serve.tier2 import cedar_authorizer as mod
 
-        monkeypatch.setattr(mod, "DynamoDBDAO", MagicMock(name="DynamoDBDAO"))
+        monkeypatch.setattr(mod, "build_dao", MagicMock(name="build_dao"))
 
     def _cache(self, monkeypatch, table, *, ttl_s=60.0, max_stale_s=900.0):
         from coa_serve.tier2 import cedar_authorizer as mod
@@ -295,8 +295,8 @@ class TestRolePolicyCache:
         dao.get.side_effect = _get
         cache_dao_cls = MagicMock(name="cache DynamoDBDAO", return_value=dao)
         loader_dao_cls = MagicMock(name="loader DynamoDBDAO")
-        monkeypatch.setattr(mod, "DynamoDBDAO", cache_dao_cls)
-        monkeypatch.setattr(loader_mod, "DynamoDBDAO", loader_dao_cls)
+        monkeypatch.setattr(mod, "build_dao", cache_dao_cls)
+        monkeypatch.setattr(loader_mod, "build_dao", loader_dao_cls)
         clock = self._Clock()
         cache = mod._RolePolicyCache("roles-table", "us-east-1", ttl_s=60.0, max_stale_s=900.0, clock=clock)
 

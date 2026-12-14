@@ -83,7 +83,7 @@ class TestListGrantsSchemaVisibility:
         ("can_view_source", "kept"),
         [("true", True), ("TRUE", True), ("false", False), ("", False), (None, False)],
     )
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_overrides_follow_can_view_source(self, mock_dao_cls, can_view_source, kept):
         mock_dao_cls.return_value.query.return_value = PaginatedResult(items=[self.ITEM], last_evaluated_key=None)
         resp = handler(_event(can_view_source=can_view_source), None)
@@ -97,7 +97,7 @@ class TestListGrantsSchemaVisibility:
 
 
 class TestListGrants:
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_list_grants_by_namespace(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -138,7 +138,7 @@ class TestListGrants:
         query_call = mock_dao.query.call_args[0][0]
         assert query_call.index_name == "NamespaceGrantsIndex"
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_list_grants_by_principal_filter(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -166,7 +166,7 @@ class TestListGrants:
         query_call = mock_dao.query.call_args[0][0]
         assert query_call.index_name == "PrincipalIndex"
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_list_grants_empty(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -200,7 +200,7 @@ class TestListGrantsToGrantSummary:
         "grantedAt": "2026-04-09T10:00:00Z",
     }
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_overrides_present_with_data_are_returned(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -218,7 +218,7 @@ class TestListGrantsToGrantSummary:
         assert grant["columnDenylist"] == {"customers": ["ssn"]}
         assert grant["allowedMetrics"] == ["revenue"]
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_overrides_absent_are_omitted(self, mock_dao_cls):
         """When DynamoDB items have no override attributes, the response must
         omit them entirely (sparse) — not return null/empty placeholders."""
@@ -232,7 +232,7 @@ class TestListGrantsToGrantSummary:
         assert "columnDenylist" not in grant
         assert "allowedMetrics" not in grant
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_declared_empty_overrides_are_returned(self, mock_dao_cls):
         """A declared-empty tableAllowlist/allowedMetrics is a deny-all restriction and stays visible in listings."""
         mock_dao = MagicMock()
@@ -251,7 +251,7 @@ class TestListGrantsToGrantSummary:
         assert grant["columnDenylist"] == {}
         assert grant["allowedMetrics"] == []
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_partial_overrides_only_set_fields_returned(self, mock_dao_cls):
         """Mixed item — only the set field is echoed; others are omitted."""
         mock_dao = MagicMock()
@@ -269,7 +269,7 @@ class TestListGrantsToGrantSummary:
 class TestListGrantsPagination:
     """Pagination support for the namespace grants list handler."""
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_passes_max_results_as_limit(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -279,7 +279,7 @@ class TestListGrantsPagination:
         assert resp["statusCode"] == 200
         assert mock_dao.query.call_args[0][0].limit == 7
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_returns_next_token_when_more_pages(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -289,7 +289,7 @@ class TestListGrantsPagination:
         body = json.loads(handler(_event(), None)["body"])
         assert json.loads(base64.b64decode(body["nextToken"])) == last_key
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_decodes_next_token_into_start_key(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -301,7 +301,7 @@ class TestListGrantsPagination:
         assert resp["statusCode"] == 200
         assert mock_dao.query.call_args[0][0].exclusive_start_key == start_key
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_principal_filtered_next_token_round_trips(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -328,7 +328,7 @@ class TestListGrantsPagination:
             _PRINCIPAL_INDEX_KEY,
         ],
     )
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_malformed_next_token_returns_400_without_query(self, mock_dao_cls, decoded):
         resp = handler(_event(query_params={"nextToken": _token(decoded)}), None)
         assert resp["statusCode"] == 400
@@ -347,7 +347,7 @@ class TestListGrantsPagination:
         query = {"principal": "User::z@co.com", "nextToken": _token(decoded)}
         assert handler(_event(query_params=query), None)["statusCode"] == 400
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_start_key_rejected_by_dynamodb_returns_400(self, mock_dao_cls):
         mock_dao_cls.return_value.query.side_effect = ClientError(
             {"Error": {"Code": "ValidationException", "Message": "The provided starting key is invalid"}}, "Query"
@@ -356,7 +356,7 @@ class TestListGrantsPagination:
         assert resp["statusCode"] == 400
         assert "starting key" not in resp["body"]
 
-    @patch("coa_control_plane.grants.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.grants.list_handler.build_dao")
     def test_other_dynamodb_error_with_next_token_stays_500(self, mock_dao_cls):
         mock_dao_cls.return_value.query.side_effect = ClientError(
             {"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "slow down"}}, "Query"

@@ -1,0 +1,386 @@
+# coa-foundation: production / HA overrides. Layer on top of values.yaml:
+#   helm upgrade --install coa-foundation . -f values.yaml -f values-prod.yaml
+#
+# Assumes >= 3 schedulable worker nodes, a default RWO StorageClass, and a
+# LoadBalancer implementation (e.g. MetalLB) for the Envoy data plane.
+# Components without native HA in their OSI editions (Neo4j Community,
+# Fuseki/TDB2, Tempo single binary, OpenBao unseal) are noted inline.
+
+cnpg:
+  replicaCount: 2
+  monitoring:
+    podMonitorEnabled: true
+
+postgres:
+  instances: 3
+  storage:
+    size: 50Gi
+  walStorage:
+    size: 10Gi
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {memory: 4Gi}
+  parameters:
+    max_connections: "400"
+    shared_buffers: 1GB
+    effective_cache_size: 3GB
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  monitoring:
+    enablePodMonitor: true
+  roles:
+    grafana:
+      databases: [grafana]
+
+age:
+  instances: 3
+  storage:
+    size: 20Gi
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  monitoring:
+    enablePodMonitor: true
+
+# --- Object storage: distributed SeaweedFS -----------------------------------
+# To use an external Ceph RGW instead:
+#   objectStore: {provider: external, external: {endpoint: https://rgw..., existingSecret: ceph-s3}}
+#   seaweedfs: {enabled: false}
+# and point loki/tempo storage endpoints below at the RGW.
+seaweedfs:
+  allInOne:
+    enabled: false
+  master:
+    enabled: true
+    replicas: 3
+    defaultReplication: "001"
+    data:
+      type: persistentVolumeClaim
+      size: 5Gi
+    logs:
+      type: emptyDir
+  volume:
+    enabled: true
+    replicas: 3
+    dataDirs:
+      - name: data1
+        type: persistentVolumeClaim
+        size: 200Gi
+        maxVolumes: 0
+    logs:
+      type: emptyDir
+  filer:
+    enabled: true
+    replicas: 3
+    data:
+      type: persistentVolumeClaim
+      size: 20Gi
+    logs:
+      type: emptyDir
+  s3:
+    enabled: true
+    replicas: 2
+    enableAuth: true
+    existingConfigSecret: coa-seaweedfs-s3-config
+    createBuckets:
+      - name: coa-data
+      - name: coa-artifacts
+      - name: loki-chunks
+      - name: loki-ruler
+      - name: tempo-traces
+      - name: cnpg-backups
+
+# --- OpenBao: 3-node Raft. Initialise and unseal once after install (README). --
+openbao:
+  server:
+    standalone:
+      enabled: false
+    ha:
+      enabled: true
+      replicas: 3
+      raft:
+        enabled: true
+        setNodeId: true
+        config: |
+          ui = true
+          listener "tcp" {
+            tls_disable = 1
+            address = "[::]:8200"
+            cluster_address = "[::]:8201"
+          }
+          storage "raft" {
+            path = "/openbao/data"
+            retry_join { leader_api_addr = "http://coa-openbao-0.coa-openbao-internal:8200" }
+            retry_join { leader_api_addr = "http://coa-openbao-1.coa-openbao-internal:8200" }
+            retry_join { leader_api_addr = "http://coa-openbao-2.coa-openbao-internal:8200" }
+          }
+          service_registration "kubernetes" {}
+    dataStorage:
+      size: 10Gi
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {memory: 1Gi}
+
+# --- Keycloak: 3 replicas, distributed Infinispan cache (jdbc-ping). ----------
+keycloak:
+  replicas: 3
+  podDisruptionBudget:
+    maxUnavailable: 1
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+# --- OpenSearch: 3 master/data nodes. ----------------------------------------
+opensearch:
+  singleNode: false
+  replicas: 3
+  antiAffinity: hard
+  maxUnavailable: 1
+  opensearchJavaOpts: "-Xms2g -Xmx2g"
+  resources:
+    requests: {cpu: "1", memory: 4Gi}
+    limits: {memory: 4Gi}
+  persistence:
+    size: 100Gi
+
+opensearch-dashboards:
+  replicaCount: 2
+
+# --- Fuseki: single writer (TDB2); size up instead of out. --------------------
+fuseki:
+  persistence:
+    size: 50Gi
+  resources:
+    requests: {cpu: "1", memory: 4Gi}
+    limits: {memory: 8Gi}
+
+# --- Neo4j Community has no clustering; single instance, larger. -------------
+neo4j:
+  neo4j:
+    resources:
+      cpu: "2"
+      memory: 8Gi
+  volumes:
+    data:
+      defaultStorageClass:
+        requests:
+          storage: 100Gi
+  config:
+    server.memory.heap.initial_size: 3g
+    server.memory.heap.max_size: 3g
+    server.memory.pagecache.size: 3g
+
+# --- Temporal: 3 replicas per service. ---------------------------------------
+temporal:
+  server:
+    replicaCount: 3
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 2Gi}
+    config:
+      persistence:
+        datastores:
+          default:
+            sql:
+              maxConns: 50
+              maxIdleConns: 50
+  web:
+    replicaCount: 2
+
+# --- RabbitMQ: 3-node quorum cluster. ----------------------------------------
+rabbitmq-cluster-operator:
+  replicas: 2
+
+rabbitmq:
+  replicas: 3
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {cpu: "2", memory: 2Gi}
+  persistence:
+    storage: 50Gi
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: coa-rabbitmq
+  additionalConfig: |
+    cluster_partition_handling = pause_minority
+    default_queue_type = quorum
+
+# --- AI gateway ---------------------------------------------------------------
+litellm:
+  replicaCount: 3
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+# --- Trino + OPA --------------------------------------------------------------
+trino:
+  server:
+    workers: 3
+  coordinator:
+    jvm:
+      maxHeapSize: 6G
+    resources:
+      requests: {cpu: "2", memory: 8Gi}
+      limits: {memory: 8Gi}
+  worker:
+    jvm:
+      maxHeapSize: 12G
+    resources:
+      requests: {cpu: "4", memory: 16Gi}
+      limits: {memory: 16Gi}
+
+opa:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+# --- OpenMetadata -------------------------------------------------------------
+openmetadata:
+  replicaCount: 2
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {memory: 4Gi}
+
+# --- Ingress ------------------------------------------------------------------
+envoy-gateway:
+  deployment:
+    replicas: 2
+
+ingress-nginx:
+  controller:
+    replicaCount: 3
+
+ingress:
+  envoyProxy:
+    replicas: 3
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {memory: 1Gi}
+
+# --- Observability ------------------------------------------------------------
+otel-collector:
+  replicaCount: 2
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+kube-prometheus-stack:
+  alertmanager:
+    alertmanagerSpec:
+      replicas: 3
+      storage:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 5Gi
+  prometheus:
+    prometheusSpec:
+      replicas: 2
+      retention: 15d
+      resources:
+        requests: {cpu: "1", memory: 4Gi}
+        limits: {memory: 8Gi}
+      storageSpec:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 100Gi
+
+# Loki monolithic x3 on S3, replication factor 3.
+loki:
+  loki:
+    commonConfig:
+      replication_factor: 3
+    storage:
+      type: s3
+      bucketNames:
+        chunks: loki-chunks
+        ruler: loki-ruler
+      s3:
+        endpoint: coa-seaweedfs-s3:8333
+        region: us-east-1
+        accessKeyId: ${AWS_ACCESS_KEY_ID}
+        secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+        s3ForcePathStyle: true
+        insecure: true
+    schemaConfig:
+      configs:
+        - from: "2025-01-01"
+          store: tsdb
+          object_store: s3
+          schema: v13
+          index:
+            prefix: loki_index_
+            period: 24h
+  singleBinary:
+    replicas: 3
+    extraArgs: [-config.expand-env=true]
+    extraEnvFrom:
+      - secretRef:
+          name: coa-object-store
+    persistence:
+      size: 20Gi
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 4Gi}
+
+# Tempo single binary on S3. For horizontal scaling switch to tempo-distributed.
+tempo:
+  tempo:
+    retention: 336h
+    extraArgs:
+      config.expand-env: true
+    extraEnvFrom:
+      - secretRef:
+          name: coa-object-store
+    storage:
+      trace:
+        backend: s3
+        s3:
+          bucket: tempo-traces
+          endpoint: coa-seaweedfs-s3:8333
+          access_key: ${AWS_ACCESS_KEY_ID}
+          secret_key: ${AWS_SECRET_ACCESS_KEY}
+          insecure: true
+          forcepathstyle: true
+        wal:
+          path: /var/tempo/wal
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {memory: 4Gi}
+  persistence:
+    size: 20Gi
+
+# Grafana x2 sharing state in the CNPG cluster (role/database "grafana").
+grafana:
+  replicas: 2
+  envValueFrom:
+    GF_DATABASE_PASSWORD:
+      secretKeyRef:
+        name: coa-pg-grafana
+        key: password
+  grafana.ini:
+    database:
+      type: postgres
+      host: coa-pg-rw:5432
+      name: grafana
+      user: grafana
+      ssl_mode: require
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}

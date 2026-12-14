@@ -61,7 +61,9 @@ from coa_common.constants import (
     RUN_FENCE_NAMES,
     run_fence_values,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
+from coa_common.platform import is_onprem
 from coa_control_plane_server.models.source_status import SourceStatus
 
 from coa_sources.database.scan_run import CURRENT_SCAN_JOB_FIELD, scan_run_fence
@@ -85,14 +87,14 @@ _RUN_STATUSES: frozenset[str] = frozenset(
     }
 )
 
-_dao: DynamoDBDAO | None = None
+_dao: DatastoreDAO | None = None
 _semaphore_table = None
 
 
-def _get_dao() -> DynamoDBDAO:
+def _get_dao() -> DatastoreDAO:
     global _dao
     if _dao is None:
-        _dao = DynamoDBDAO(SOURCES_TABLE, region=AWS_REGION)
+        _dao = build_dao(SOURCES_TABLE, region=AWS_REGION)
     return _dao
 
 
@@ -109,7 +111,10 @@ def _release_document_execution_slot(execution_name: str) -> bool:
 
     Removes the slot's acquisition time with it (the trigger writes both in one
     update), so the semaphore item does not gain an attribute per ingestion.
+    On-prem the trigger takes no slot (see its ``_acquire_execution_slot``).
     """
+    if is_onprem():
+        return False
     table = _get_semaphore_table()
     active = DOC_INGESTION_ACTIVE_EXECUTIONS_ATTR
     try:

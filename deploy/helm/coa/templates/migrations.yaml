@@ -1,0 +1,89 @@
+{{- if .Values.migrations.enabled }}
+{{- $sql := .Files.Glob "files/generated/sql/*.sql" }}
+{{- $cmName := default (printf "%s-sql" (include "coa.fullname" .)) .Values.migrations.existingConfigMap }}
+{{- if not .Values.migrations.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $cmName }}
+  labels:
+    {{- include "coa.componentLabels" (dict "root" . "name" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "coa.preHookAnnotations" . | indent 4 }}
+data:
+  {{- range $path, $_ := $sql }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}
+---
+# Applies deploy/sql/*.sql in lexical order, each file once and in its own
+# transaction, recording applied files in coa_schema_migrations.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "coa.fullname" . }}-migrate
+  labels:
+    {{- include "coa.componentLabels" (dict "root" . "name" "migrations") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "coa.componentLabels" (dict "root" . "name" "migrations") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- include "coa.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "coa.toolPodSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ .Values.global.toolImages.postgres }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- include "coa.toolSecurityContext" . | nindent 12 }}
+          env:
+            - name: COA_PG_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "coa.secretName" . }}
+                  key: COA_PG_DSN
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              # psql takes libpq URIs; drop a SQLAlchemy-style "+driver" suffix.
+              DSN=$(printf '%s' "$COA_PG_DSN" | sed -E 's#^postgres(ql)?\+[a-z0-9_]+://#postgresql://#')
+              until pg_isready -d "$DSN" -q; do echo "waiting for postgres"; sleep 3; done
+              psql "$DSN" -v ON_ERROR_STOP=1 -qc \
+                "CREATE TABLE IF NOT EXISTS coa_schema_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
+              found=0
+              for f in $(ls /sql/*.sql 2>/dev/null | sort); do
+                found=1
+                name=$(basename "$f")
+                if [ "$(psql "$DSN" -tAc "SELECT 1 FROM coa_schema_migrations WHERE filename = '$name'")" = "1" ]; then
+                  echo "skip  $name"; continue
+                fi
+                echo "apply $name"
+                { cat "$f"; printf "\nINSERT INTO coa_schema_migrations (filename) VALUES ('%s');\n" "$name"; } \
+                  | psql "$DSN" -v ON_ERROR_STOP=1 --single-transaction -q
+              done
+              [ "$found" = 1 ] || echo "no migrations found in /sql"
+          volumeMounts:
+            - name: sql
+              mountPath: /sql
+              readOnly: true
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - name: sql
+          configMap:
+            name: {{ $cmName }}
+            optional: true
+{{- end }}

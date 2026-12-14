@@ -1,0 +1,4 @@
+# Populated by scripts/onprem/sync-chart-files.sh from deploy/sql and
+# deploy/generated (Helm cannot read files outside the chart directory).
+files/generated/*
+!files/generated/.gitkeep

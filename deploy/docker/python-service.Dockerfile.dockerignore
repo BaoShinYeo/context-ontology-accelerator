@@ -1,0 +1,31 @@
+# Build context filter for python-service.Dockerfile (repo root context).
+# BuildKit uses this file instead of the root .dockerignore for that Dockerfile.
+# uv needs every workspace member's metadata to read uv.lock, so all members
+# are allowed; only the one named by PACKAGE (and its deps) is installed.
+*
+
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!libs/common/pyproject.toml
+!libs/common/README.md
+!libs/common/src/
+!packages/*/pyproject.toml
+!packages/*/README.md
+!packages/*/src/
+!coa-ai/workflow-agents/pyproject.toml
+!coa-ai/workflow-agents/README.md
+!coa-ai/workflow-agents/src/
+!smithy-generated/control-plane-python-server/
+!smithy-generated/data-layer-python-server/
+!deploy/generated/routes.json
+
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules

@@ -8,7 +8,7 @@ import os
 from coa_common import resolve_region
 from coa_common.aws_config import sync_boto_config
 from coa_common.constants import NamespaceStatus
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao.factory import build_dao
 
 
 def namespace_status(namespace_id: str) -> str | None:
@@ -16,6 +16,6 @@ def namespace_status(namespace_id: str) -> str | None:
     table = os.environ.get("NAMESPACES_TABLE", "")
     if not table:
         raise RuntimeError("NAMESPACES_TABLE is not configured")
-    dao = DynamoDBDAO(table, region=resolve_region(), config=sync_boto_config())
+    dao = build_dao(table, region=resolve_region(), config=sync_boto_config())
     item = dao.get({"PK": f"NS#{namespace_id}", "SK": "METADATA"}, consistent_read=True)
     return item.get("status", NamespaceStatus.ACTIVE) if item else None

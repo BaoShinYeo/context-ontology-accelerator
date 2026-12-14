@@ -1,0 +1,76 @@
+{{- if and .Values.postgres.enabled .Values.customResources.enabled }}
+{{- $pg := .Values.postgres }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $pg.clusterName }}
+  labels: {{- include "coa.labels" . | nindent 4 }}
+spec:
+  instances: {{ $pg.instances }}
+  {{- with $pg.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+  primaryUpdateStrategy: unsupervised
+  enableSuperuserAccess: false
+  postgresql:
+    parameters: {{- toYaml $pg.parameters | nindent 6 }}
+  storage:
+    size: {{ $pg.storage.size }}
+    {{- with $pg.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  {{- with $pg.walStorage }}
+  walStorage: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $pg.resources }}
+  resources: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $pg.affinity }}
+  affinity: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  monitoring:
+    enablePodMonitor: {{ $pg.monitoring.enablePodMonitor }}
+  managed:
+    roles:
+      {{- range $role, $cfg := $pg.roles }}
+      {{- if ne (toString $cfg.enabled) "false" }}
+      - name: {{ $role }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: {{ printf "%s-%s" $pg.clusterName $role }}
+      {{- end }}
+      {{- end }}
+  {{- with $pg.backup }}
+  backup: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $pg.extraSpec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- range $role, $cfg := $pg.roles }}
+{{- if ne (toString $cfg.enabled) "false" }}
+{{- range $db := $cfg.databases }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ printf "%s-%s" $pg.clusterName ($db | replace "_" "-") }}
+  labels: {{- include "coa.labels" $ | nindent 4 }}
+spec:
+  name: {{ $db }}
+  owner: {{ $role }}
+  ensure: present
+  databaseReclaimPolicy: retain
+  cluster:
+    name: {{ $pg.clusterName }}
+  {{- with $cfg.extensions }}
+  extensions:
+    {{- range . }}
+    - name: {{ . }}
+      ensure: present
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

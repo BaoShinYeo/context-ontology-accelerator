@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import pytest
-
 from coa_common.platform import PLATFORM_ENV, Platform, get_platform, is_onprem
+
+pytestmark = pytest.mark.unit
 
 
 def test_defaults_to_aws(monkeypatch: pytest.MonkeyPatch) -> None:

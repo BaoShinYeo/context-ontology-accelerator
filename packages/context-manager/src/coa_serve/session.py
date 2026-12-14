@@ -756,7 +756,7 @@ def _parse_assistant_content(raw_text: str) -> tuple[str, dict | None]:
 
 
 class SessionManager:
-    """Manages conversation sessions backed by AgentCore Memory."""
+    """Manages conversation sessions backed by AgentCore Memory (Postgres on-prem)."""
 
     def __init__(self, memory_id: str, region: str | None = None):
         """Wire up the AgentCore Memory session manager.
@@ -772,6 +772,15 @@ class SessionManager:
             region_name=session.region_name,
             boto3_session=session,
         )
+
+    @classmethod
+    def onprem(cls, dsn: str | None = None) -> SessionManager:
+        """A session manager over the Postgres event store (``COA_PG_DSN`` when ``dsn`` is None)."""
+        from .pg_memory import PostgresMemorySessionManager
+
+        manager = cls.__new__(cls)
+        manager._manager = PostgresMemorySessionManager(dsn)
+        return manager
 
     @staticmethod
     def generate_session_id() -> str:

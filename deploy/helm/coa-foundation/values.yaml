@@ -1,0 +1,747 @@
+# coa-foundation: dev / small-footprint defaults.
+# Production overrides live in values-prod.yaml (layer it on top of this file).
+#
+# Service names are fixed (fullnameOverride = coa-<component>) so components
+# can reach each other without knowing the release name. Install one release
+# per namespace.
+
+# Render CRs that depend on operator CRDs/webhooks (CNPG Cluster/Database,
+# RabbitmqCluster). Set false on the very first install so the operators come
+# up before their custom resources are submitted; see README.md.
+customResources:
+  enabled: true
+
+# =============================================================================
+# PostgreSQL (CloudNativePG)
+# =============================================================================
+cnpg:
+  enabled: true
+  fullnameOverride: coa-cnpg
+  # The operator finds its own Deployment by app.kubernetes.io/name=cloudnative-pg;
+  # the `cnpg` alias would otherwise change that label and the operator exits.
+  nameOverride: cloudnative-pg
+  config:
+    clusterWide: false
+  monitoring:
+    podMonitorEnabled: false
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+# Shared PostgreSQL cluster (CNPG Cluster CR). Each role gets a generated
+# basic-auth Secret named <clusterName>-<role> and owns its databases.
+postgres:
+  enabled: true
+  clusterName: coa-pg
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.6
+  storage:
+    size: 5Gi
+    storageClass: ""
+  walStorage: {}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  parameters:
+    max_connections: "200"
+    shared_buffers: 128MB
+  affinity: {}
+  monitoring:
+    enablePodMonitor: false
+  roles:
+    temporal:
+      databases: [temporal, temporal_visibility]
+    keycloak:
+      databases: [keycloak]
+    openmetadata:
+      databases: [openmetadata]
+    litellm:
+      databases: [litellm]
+  # Passed verbatim to Cluster.spec.backup (e.g. barman-cloud to the object store).
+  backup: {}
+  # Extra Cluster.spec fields merged in as-is.
+  extraSpec: {}
+
+# Apache AGE property graph on its own CNPG cluster (alternative to Neo4j).
+age:
+  enabled: false
+  clusterName: coa-age
+  instances: 1
+  imageName: apache/age:release_PG18_1.8.0
+  postgresUID: 999
+  postgresGID: 999
+  database: graph
+  owner: graph
+  parameters: {}
+  storage:
+    size: 5Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  affinity: {}
+  monitoring:
+    enablePodMonitor: false
+  backup: {}
+
+# =============================================================================
+# Object storage (S3 API)
+# =============================================================================
+objectStore:
+  # seaweedfs: bundled SeaweedFS S3 gateway. external: Ceph RGW or another S3 API
+  # (then set seaweedfs.enabled=false).
+  provider: seaweedfs
+  region: us-east-1
+  buckets: [coa-data, coa-artifacts, loki-chunks, loki-ruler, tempo-traces, cnpg-backups]
+  external:
+    endpoint: ""          # e.g. https://rgw.ceph.example.internal
+    existingSecret: ""    # Secret with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+
+seaweedfs:
+  enabled: true
+  fullnameOverride: coa-seaweedfs
+  # Single pod running master+volume+filer+s3 for dev.
+  allInOne:
+    enabled: true
+    s3:
+      enabled: true
+      enableAuth: true
+      existingConfigSecret: coa-seaweedfs-s3-config
+      createBuckets:
+        - name: coa-data
+        - name: coa-artifacts
+        - name: loki-chunks
+        - name: loki-ruler
+        - name: tempo-traces
+        - name: cnpg-backups
+    data:
+      type: persistentVolumeClaim
+      size: 10Gi
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}
+  master:
+    enabled: false
+  volume:
+    enabled: false
+  filer:
+    enabled: false
+
+# =============================================================================
+# Secrets management
+# =============================================================================
+openbao:
+  enabled: true
+  fullnameOverride: coa-openbao
+  injector:
+    enabled: false
+  server:
+    standalone:
+      enabled: true
+    dataStorage:
+      enabled: true
+      size: 1Gi
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 256Mi}
+  ui:
+    enabled: true
+
+# =============================================================================
+# Identity (Keycloak, codecentric keycloakx chart)
+# =============================================================================
+keycloak:
+  enabled: true
+  fullnameOverride: coa-keycloak
+  replicas: 1
+  args:
+    - start
+    - --http-enabled=true
+    - --hostname-strict=false
+  http:
+    relativePath: /
+  database:
+    vendor: postgres
+    hostname: coa-pg-rw
+    port: 5432
+    database: keycloak
+    username: keycloak
+    existingSecret: coa-pg-keycloak
+    existingSecretKey: password
+  extraEnvFrom: |
+    - secretRef:
+        name: coa-keycloak-admin
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+# =============================================================================
+# Search (OpenSearch)
+# =============================================================================
+opensearch:
+  enabled: true
+  clusterName: coa-opensearch
+  nodeGroup: master
+  masterService: coa-opensearch-master
+  singleNode: true
+  replicas: 1
+  opensearchJavaOpts: "-Xms512m -Xmx512m"
+  resources:
+    requests: {cpu: 200m, memory: 1Gi}
+    limits: {memory: 1536Mi}
+  persistence:
+    size: 8Gi
+  # Security plugin disabled for dev; see README for enabling TLS + auth.
+  config:
+    opensearch.yml: |
+      cluster.name: coa-opensearch
+      network.host: 0.0.0.0
+      plugins.security.disabled: true
+  extraEnvs:
+    - name: DISABLE_INSTALL_DEMO_CONFIG
+      value: "true"
+    - name: DISABLE_SECURITY_PLUGIN
+      value: "true"
+  protocol: http
+
+opensearch-dashboards:
+  enabled: false
+  fullnameOverride: coa-opensearch-dashboards
+  opensearchHosts: http://coa-opensearch-master:9200
+  extraEnvs:
+    - name: DISABLE_SECURITY_DASHBOARDS_PLUGIN
+      value: "true"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+# =============================================================================
+# RDF store (Apache Jena Fuseki, templated in this chart)
+# =============================================================================
+fuseki:
+  enabled: true
+  image:
+    repository: secoresearch/fuseki
+    tag: "6.3.0"
+    pullPolicy: IfNotPresent
+  javaToolOptions: "-XX:MaxRAMPercentage=75"
+  # secoresearch/fuseki switches; the image default dataset is /ds (TDB2).
+  env:
+    ENABLE_DATA_WRITE: "true"
+    ENABLE_UPDATE: "true"
+    ENABLE_UPLOAD: "true"
+  # Optional Fuseki assembler (Turtle) replacing the image default.
+  assembler: ""
+  persistence:
+    size: 5Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  nodeSelector: {}
+  tolerations: []
+
+# =============================================================================
+# Property graph
+# =============================================================================
+neo4j:
+  enabled: true
+  fullnameOverride: coa-neo4j
+  # The auth Secret is created by this chart, so skip the subchart's lookup check.
+  disableLookups: true
+  neo4j:
+    name: coa-neo4j
+    edition: community
+    passwordFromSecret: coa-neo4j-auth
+    resources:
+      cpu: "500m"
+      memory: 2Gi
+  volumes:
+    data:
+      mode: defaultStorageClass
+      defaultStorageClass:
+        requests:
+          storage: 5Gi
+  services:
+    neo4j:
+      enabled: false
+  config:
+    server.memory.heap.initial_size: 512m
+    server.memory.heap.max_size: 512m
+    server.memory.pagecache.size: 256m
+
+# =============================================================================
+# Workflow engine (Temporal, backed by the shared CNPG cluster)
+# =============================================================================
+temporal:
+  enabled: true
+  fullnameOverride: coa-temporal
+  server:
+    replicaCount: 1
+    config:
+      persistence:
+        numHistoryShards: 512
+        datastores:
+          default:
+            sql:
+              pluginName: postgres12
+              driverName: postgres12
+              databaseName: temporal
+              connectAddr: coa-pg-rw:5432
+              connectProtocol: tcp
+              user: temporal
+              existingSecret: coa-pg-temporal
+              secretKey: password
+              createDatabase: false
+              manageSchema: true
+              maxConns: 20
+              maxIdleConns: 20
+              maxConnLifetime: 1h
+          visibility:
+            sql:
+              pluginName: postgres12
+              driverName: postgres12
+              databaseName: temporal_visibility
+              connectAddr: coa-pg-rw:5432
+              connectProtocol: tcp
+              user: temporal
+              existingSecret: coa-pg-temporal
+              secretKey: password
+              createDatabase: false
+              manageSchema: true
+              maxConns: 10
+              maxIdleConns: 10
+              maxConnLifetime: 1h
+      namespaces:
+        create: true
+        # Plain Jobs (not hooks) so they retry until the database is reachable.
+        useHelmHooks: false
+        namespace:
+          - name: default
+            retention: 3d
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 512Mi}
+  schema:
+    useHelmHooks: false
+  admintools:
+    enabled: true
+  web:
+    enabled: true
+    replicaCount: 1
+
+# =============================================================================
+# Messaging (RabbitMQ Cluster Operator + RabbitmqCluster CR)
+# =============================================================================
+rabbitmq-cluster-operator:
+  enabled: true
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+rabbitmq:
+  enabled: true
+  name: coa-rabbitmq
+  replicas: 1
+  image: ""   # empty = operator default (official rabbitmq image)
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  persistence:
+    storage: 5Gi
+    storageClassName: ""
+  additionalPlugins: [rabbitmq_management, rabbitmq_prometheus]
+  additionalConfig: ""
+  affinity: {}
+  override: {}
+
+# =============================================================================
+# AI gateway and model serving
+# =============================================================================
+litellm:
+  enabled: true
+  fullnameOverride: coa-litellm
+  replicaCount: 1
+  image:
+    pullPolicy: IfNotPresent
+  db:
+    useExisting: true
+    deployStandalone: false
+    endpoint: coa-pg-rw
+    database: litellm
+    secret:
+      name: coa-pg-litellm
+      usernameKey: username
+      passwordKey: password
+  redis:
+    enabled: false
+  proxy_config:
+    model_list:
+      # Works when ollama.enabled=true; add vLLM / TEI / remote providers here.
+      - model_name: local-chat
+        litellm_params:
+          model: ollama_chat/llama3.2:3b
+          api_base: http://coa-ollama:11434
+    general_settings:
+      master_key: os.environ/PROXY_MASTER_KEY
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+# Laptop-friendly local models (CPU by default).
+ollama:
+  enabled: false
+  fullnameOverride: coa-ollama
+  ollama:
+    gpu:
+      enabled: false
+    models:
+      pull: [llama3.2:3b]
+  persistentVolume:
+    enabled: true
+    size: 20Gi
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 6Gi}
+
+# vLLM OpenAI-compatible server (GPU).
+vllm:
+  enabled: false
+  replicas: 1
+  image:
+    repository: vllm/vllm-openai
+    tag: v0.11.0
+    pullPolicy: IfNotPresent
+  port: 8000
+  args: [--model, Qwen/Qwen2.5-7B-Instruct, --port, "8000", --max-model-len, "8192"]
+  env: {}
+  hfTokenSecret: ""   # Secret with key HF_TOKEN for gated models
+  gpu:
+    enabled: true
+    resourceName: nvidia.com/gpu
+    count: 1
+  resources:
+    requests: {cpu: "2", memory: 16Gi}
+    limits: {memory: 32Gi}
+  shmSize: 4Gi
+  cache:
+    enabled: true
+    size: 50Gi
+    storageClass: ""
+  nodeSelector: {}
+  tolerations: []
+
+# Hugging Face Text Embeddings Inference (GPU image; use a cpu-* tag without GPU).
+tei:
+  enabled: false
+  replicas: 1
+  image:
+    repository: ghcr.io/huggingface/text-embeddings-inference
+    tag: "1.8"
+    pullPolicy: IfNotPresent
+  port: 8080
+  args: [--model-id, BAAI/bge-m3, --port, "8080"]
+  env: {}
+  hfTokenSecret: ""
+  gpu:
+    enabled: true
+    resourceName: nvidia.com/gpu
+    count: 1
+  resources:
+    requests: {cpu: "1", memory: 4Gi}
+    limits: {memory: 8Gi}
+  shmSize: 1Gi
+  cache:
+    enabled: true
+    size: 20Gi
+    storageClass: ""
+  nodeSelector: {}
+  tolerations: []
+
+# =============================================================================
+# Federated SQL (Trino) with OPA access control
+# =============================================================================
+trino:
+  enabled: true
+  fullnameOverride: coa-trino
+  server:
+    workers: 1
+  accessControl:
+    type: properties
+    properties: |
+      access-control.name=opa
+      opa.policy.uri=http://coa-opa:8181/v1/data/trino/allow
+      opa.policy.batched-uri=http://coa-opa:8181/v1/data/trino/batch
+  coordinator:
+    jvm:
+      maxHeapSize: 1G
+    resources:
+      requests: {cpu: 250m, memory: 1536Mi}
+      limits: {memory: 1536Mi}
+  worker:
+    jvm:
+      maxHeapSize: 1G
+    resources:
+      requests: {cpu: 250m, memory: 1536Mi}
+      limits: {memory: 1536Mi}
+
+opa:
+  enabled: true
+  fullnameOverride: coa-opa
+  # Plain HTTP inside the cluster so Trino can call it without a custom truststore.
+  useHttps: false
+  mgmt:
+    startupProbe:
+      httpGet:
+        path: /health
+        port: 8181
+        scheme: HTTP
+  # kube-mgmt keeps its token auth; Trino gets anonymous access to its decision paths only.
+  bootstrapPolicies:
+    trino-authz: |-
+      package system.authz
+      import rego.v1
+      allow if {
+        input.method == "POST"
+        input.path[0] == "v1"
+        input.path[1] == "data"
+        input.path[2] == "trino"
+      }
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+trinoPolicy:
+  # Users with full access.
+  admins: [admin]
+  # Let every authenticated user run read-only operations.
+  readOnlyForAll: true
+  # Replace the generated policy entirely (Rego, package trino).
+  rego: ""
+
+# =============================================================================
+# Metadata catalog (OpenMetadata, on CNPG + OpenSearch)
+# =============================================================================
+openmetadata:
+  enabled: true
+  fullnameOverride: coa-openmetadata
+  replicaCount: 1
+  image:
+    pullPolicy: IfNotPresent
+  openmetadata:
+    config:
+      elasticsearch:
+        host: coa-opensearch-master
+        port: 9200
+        scheme: http
+        searchType: opensearch
+      database:
+        host: coa-pg-rw
+        port: 5432
+        driverClass: org.postgresql.Driver
+        dbScheme: postgresql
+        databaseName: openmetadata
+        dbParams: "sslmode=require"
+        auth:
+          username: openmetadata
+          password:
+            secretRef: coa-pg-openmetadata
+            secretKey: password
+      pipelineServiceClientConfig:
+        type: k8s
+        metadataApiEndpoint: http://coa-openmetadata:8585/api
+      fernetkey:
+        secretRef: coa-openmetadata
+        secretKey: fernetKey
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+# =============================================================================
+# Ingress: Envoy Gateway (default) or ingress-nginx
+# =============================================================================
+envoy-gateway:
+  enabled: true
+  deployment:
+    replicas: 1
+
+ingress-nginx:
+  enabled: false
+  fullnameOverride: coa-ingress-nginx
+  controller:
+    replicaCount: 1
+    ingressClassResource:
+      name: nginx
+
+ingress:
+  domain: coa.localtest.me
+  gatewayClassName: coa-envoy
+  # Envoy data-plane Deployment created by Envoy Gateway for coa-gateway.
+  envoyProxy:
+    replicas: 1
+    serviceType: LoadBalancer
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}
+  tls:
+    secretName: ""   # TLS Secret for *.<domain>; empty = HTTP only
+  routes:
+    keycloak:     {enabled: true, subdomain: auth, service: coa-keycloak-http, port: 80}
+    grafana:      {enabled: true, service: coa-grafana, port: 80}
+    temporal:     {enabled: true, service: coa-temporal-web, port: 8080}
+    openmetadata: {enabled: true, subdomain: catalog, service: coa-openmetadata, port: 8585}
+    litellm:      {enabled: true, subdomain: llm, service: coa-litellm, port: 4000}
+    trino:        {enabled: false, service: coa-trino, port: 8080}
+    fuseki:       {enabled: false, subdomain: sparql, service: coa-fuseki, port: 3030}
+    openbao:      {enabled: false, subdomain: vault, service: coa-openbao, port: 8200}
+
+# =============================================================================
+# Observability
+# =============================================================================
+otel-collector:
+  enabled: true
+  fullnameOverride: coa-otel-collector
+  mode: deployment
+  replicaCount: 1
+  image:
+    repository: otel/opentelemetry-collector-contrib
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  config:
+    exporters:
+      otlp/tempo:
+        endpoint: coa-tempo:4317
+        tls:
+          insecure: true
+      otlphttp/loki:
+        endpoint: http://coa-loki:3100/otlp
+      prometheusremotewrite:
+        endpoint: http://coa-kps-prometheus:9090/api/v1/write
+    service:
+      pipelines:
+        traces:
+          exporters: [otlp/tempo]
+        logs:
+          exporters: [otlphttp/loki]
+        metrics:
+          exporters: [prometheusremotewrite]
+
+kube-prometheus-stack:
+  enabled: true
+  fullnameOverride: coa-kps
+  # Standalone Grafana below; kps still ships its dashboards as ConfigMaps.
+  grafana:
+    enabled: false
+    forceDeployDashboards: true
+  alertmanager:
+    alertmanagerSpec:
+      replicas: 1
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+  prometheus:
+    prometheusSpec:
+      replicas: 1
+      retention: 2d
+      enableRemoteWriteReceiver: true
+      serviceMonitorSelectorNilUsesHelmValues: false
+      podMonitorSelectorNilUsesHelmValues: false
+      ruleSelectorNilUsesHelmValues: false
+      resources:
+        requests: {cpu: 100m, memory: 512Mi}
+        limits: {memory: 1536Mi}
+
+loki:
+  enabled: true
+  fullnameOverride: coa-loki
+  deploymentMode: Monolithic
+  loki:
+    auth_enabled: false
+    commonConfig:
+      replication_factor: 1
+    storage:
+      type: filesystem
+    schemaConfig:
+      configs:
+        - from: "2025-01-01"
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: loki_index_
+            period: 24h
+    limits_config:
+      allow_structured_metadata: true
+      volume_enabled: true
+  singleBinary:
+    replicas: 1
+    persistence:
+      size: 5Gi
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}
+  read:
+    replicas: 0
+  write:
+    replicas: 0
+  backend:
+    replicas: 0
+  gateway:
+    enabled: false
+  chunksCache:
+    enabled: false
+  resultsCache:
+    enabled: false
+  lokiCanary:
+    enabled: false
+  test:
+    enabled: false
+
+tempo:
+  enabled: true
+  fullnameOverride: coa-tempo
+  tempo:
+    reportingEnabled: false
+    retention: 24h
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 1Gi}
+  persistence:
+    enabled: true
+    size: 5Gi
+
+grafana:
+  enabled: true
+  fullnameOverride: coa-grafana
+  replicas: 1
+  persistence:
+    enabled: false
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          uid: prometheus
+          type: prometheus
+          url: http://coa-kps-prometheus:9090
+          isDefault: true
+        - name: Loki
+          uid: loki
+          type: loki
+          url: http://coa-loki:3100
+        - name: Tempo
+          uid: tempo
+          type: tempo
+          url: http://coa-tempo:3200
+          jsonData:
+            tracesToLogsV2:
+              datasourceUid: loki
+            serviceMap:
+              datasourceUid: prometheus
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}

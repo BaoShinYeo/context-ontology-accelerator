@@ -21,7 +21,7 @@ class TestReadApprovedCatalogKeySchema:
         return dao
 
     @patch("coa_common.metadata_store.catalog_reader.read_assets_for_datasource")
-    @patch("coa_common.metadata_store.catalog_reader.DynamoDBDAO")
+    @patch("coa_common.metadata_store.catalog_reader.build_dao")
     def test_looks_up_new_key_schema(self, mock_dao_cls, mock_read_assets):
         """DynamoDB lookup uses PK=NS#{namespaceId}, SK=SRC#{sourceId}."""
         from coa_common.metadata_store.catalog_reader import read_approved_catalog
@@ -41,7 +41,7 @@ class TestReadApprovedCatalogKeySchema:
         mock_dao.get.assert_called_once_with({"PK": "NS#ns-uuid", "SK": "SRC#source-uuid"})
 
     @patch("coa_common.metadata_store.catalog_reader.read_assets_for_datasource")
-    @patch("coa_common.metadata_store.catalog_reader.DynamoDBDAO")
+    @patch("coa_common.metadata_store.catalog_reader.build_dao")
     def test_strips_ds_prefix_from_id(self, mock_dao_cls, mock_read_assets):
         """DS# prefix is stripped before constructing the SRC# key."""
         from coa_common.metadata_store.catalog_reader import read_approved_catalog
@@ -61,7 +61,7 @@ class TestReadApprovedCatalogKeySchema:
         mock_dao.get.assert_called_once_with({"PK": "NS#ns-uuid", "SK": "SRC#source-uuid"})
 
     @patch("coa_common.metadata_store.catalog_reader.read_assets_for_datasource")
-    @patch("coa_common.metadata_store.catalog_reader.DynamoDBDAO")
+    @patch("coa_common.metadata_store.catalog_reader.build_dao")
     def test_strips_src_prefix_from_id(self, mock_dao_cls, mock_read_assets):
         """SRC# prefix is stripped before constructing the SRC# key (avoids double prefix)."""
         from coa_common.metadata_store.catalog_reader import read_approved_catalog
@@ -81,7 +81,7 @@ class TestReadApprovedCatalogKeySchema:
         mock_dao.get.assert_called_once_with({"PK": "NS#ns-uuid", "SK": "SRC#source-uuid"})
 
     @patch("coa_common.metadata_store.catalog_reader.read_assets_for_datasource")
-    @patch("coa_common.metadata_store.catalog_reader.DynamoDBDAO")
+    @patch("coa_common.metadata_store.catalog_reader.build_dao")
     def test_skips_missing_source(self, mock_dao_cls, mock_read_assets):
         """Source not found in DynamoDB is skipped, not raised."""
         from coa_common.metadata_store.catalog_reader import read_approved_catalog
@@ -102,7 +102,7 @@ class TestReadApprovedCatalogKeySchema:
         mock_read_assets.assert_not_called()
 
     @patch("coa_common.metadata_store.catalog_reader.read_assets_for_datasource")
-    @patch("coa_common.metadata_store.catalog_reader.DynamoDBDAO")
+    @patch("coa_common.metadata_store.catalog_reader.build_dao")
     def test_returns_source_type_from_item(self, mock_dao_cls, mock_read_assets):
         """sourceType is read from the DynamoDB item and included in the output."""
         from coa_common.domain_models import ReviewStatus
@@ -145,7 +145,7 @@ class TestReadApprovedCatalogKeySchema:
         assert result["sources"][0]["datasourceId"] == "source-uuid"
 
     @patch("coa_common.metadata_store.catalog_reader.read_assets_for_datasource")
-    @patch("coa_common.metadata_store.catalog_reader.DynamoDBDAO")
+    @patch("coa_common.metadata_store.catalog_reader.build_dao")
     def test_skips_non_approved_source(self, mock_dao_cls, mock_read_assets):
         """Sources not in APPROVED status are skipped — no DataZone fetch."""
         from coa_common.metadata_store.catalog_reader import read_approved_catalog

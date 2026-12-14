@@ -1,0 +1,150 @@
+{{- /*
+Apache Jena Fuseki. There is no maintained upstream Helm chart, so this is a
+small StatefulSet. TDB2 is single-writer: keep replicas at 1 (scale reads with
+RDF Delta or a read-only follower set if needed).
+*/ -}}
+{{- if .Values.fuseki.enabled }}
+{{- $f := .Values.fuseki }}
+{{- $sel := dict "app.kubernetes.io/name" "fuseki" "app.kubernetes.io/instance" .Release.Name }}
+{{- if $f.assembler }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coa-fuseki
+  labels: {{- include "coa.labels" . | nindent 4 }}
+data:
+  assembler.ttl: | {{- $f.assembler | nindent 4 }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: coa-fuseki
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+    {{- toYaml $sel | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- toYaml $sel | nindent 4 }}
+  ports:
+    - name: http
+      port: 3030
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: coa-fuseki
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+    {{- toYaml $sel | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: coa-fuseki
+  selector:
+    matchLabels: {{- toYaml $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- toYaml $sel | nindent 8 }}
+      {{- if $f.assembler }}
+      annotations:
+        checksum/assembler: {{ $f.assembler | sha256sum }}
+      {{- end }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 9008
+        # The image's /fuseki-base is writable by the root group only (OpenShift
+        # style); fsGroup keeps the data volume writable as well.
+        runAsGroup: 0
+        fsGroup: 9008
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if $f.assembler }}
+      # The image's entrypoint edits configuration/*.ttl in place (sed -i), which
+      # a ConfigMap mount refuses, so it gets a writable copy.
+      initContainers:
+        - name: config
+          image: "{{ $f.image.repository }}:{{ $f.image.tag }}"
+          imagePullPolicy: {{ $f.image.pullPolicy }}
+          command: [sh, -c, "cp /config/assembler.ttl /configuration/assembler.ttl"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: configuration
+              mountPath: /configuration
+      {{- end }}
+      containers:
+        - name: fuseki
+          image: "{{ $f.image.repository }}:{{ $f.image.tag }}"
+          imagePullPolicy: {{ $f.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3030
+          env:
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: coa-fuseki-admin
+                  key: ADMIN_PASSWORD
+            - name: JAVA_TOOL_OPTIONS
+              value: {{ $f.javaToolOptions | quote }}
+            {{- range $k, $v := $f.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /$/ping
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /$/ping
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources: {{- toYaml $f.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /fuseki-base/databases
+            {{- if $f.assembler }}
+            - name: configuration
+              mountPath: /fuseki-base/configuration
+            {{- end }}
+      {{- with $f.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $f.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $f.assembler }}
+      volumes:
+        - name: config
+          configMap:
+            name: coa-fuseki
+        - name: configuration
+          emptyDir: {}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $f.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $f.persistence.size }}
+{{- end }}

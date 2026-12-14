@@ -1,0 +1,17 @@
+{{- if and (or .Values.postgres.enabled .Values.age.enabled) (not .Values.cnpg.enabled) }}
+{{- fail "postgres/age clusters need the CloudNativePG operator (cnpg.enabled=true)" }}
+{{- end }}
+{{- if and .Values.rabbitmq.enabled (not (index .Values "rabbitmq-cluster-operator" "enabled")) }}
+{{- fail "rabbitmq.enabled needs the operator (rabbitmq-cluster-operator.enabled=true)" }}
+{{- end }}
+{{- range $app := list "temporal" "keycloak" "openmetadata" "litellm" }}
+{{- if and (index $.Values $app "enabled") (not $.Values.postgres.enabled) }}
+{{- fail (printf "%s uses the shared CNPG cluster; enable postgres.enabled" $app) }}
+{{- end }}
+{{- end }}
+{{- if and .Values.openmetadata.enabled (not .Values.opensearch.enabled) }}
+{{- fail "openmetadata needs a search backend (opensearch.enabled=true)" }}
+{{- end }}
+{{- if and .Values.trino.enabled (not .Values.opa.enabled) }}
+{{- fail "trino is configured for OPA access control; enable opa.enabled" }}
+{{- end }}
