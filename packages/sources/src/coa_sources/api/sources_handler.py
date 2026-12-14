@@ -66,6 +66,7 @@ from coa_common.neptune_endpoints import (
     graph_cluster_claim_release,
     is_graph_cluster_claim_pk,
 )
+from coa_common.platform import is_onprem
 from coa_common.response import api_response, iso_to_epoch, modeled_error_headers
 from coa_common.s3 import regional_s3_client
 from coa_control_plane_server.models.create_source_input import CreateSourceInput
@@ -96,6 +97,7 @@ from coa_sources.database.databricks import (
 )
 from coa_sources.database.glue_ownership import release_platform_catalog
 from coa_sources.database.graph_verify import REACHABILITY_SCAN_TYPE, verify_message
+from coa_sources.database.pipeline import trino_federation
 from coa_sources.database.rescan_backup import BACKUP_SCAN_JOB_FIELD
 from coa_sources.database.scan_run import CURRENT_SCAN_JOB_FIELD
 from coa_sources.database.sub_types import (
@@ -1337,6 +1339,13 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
         # rather than read off the row, so a stored value cannot redirect a delete.
         expected_name = derive_catalog_name(source_id)
 
+        # On-prem a source owns one Trino catalog and none of the AWS resources below.
+        onprem = is_onprem()
+        if onprem and not trino_federation.teardown(
+            item, namespace_id=namespace_id, source_id=source_id, expected_name=expected_name
+        ):
+            return api_response(500, {"error": "Failed to remove the Trino catalog; deletion not completed"})
+
         # A connector-backed source owns a top-level LAMBDA-type Athena data
         # catalog, removed with a plain athena:DeleteDataCatalog. This must run
         # BEFORE the federated-teardown block below, which must exclude these
@@ -1348,7 +1357,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
         # from an environment variable, and discovering it absent afterwards would
         # orphan the parameter and make every retry fail.
         databricks_parameter_name = ""
-        if sub_type == SourceSubType.DATABRICKS_SQL_WAREHOUSE:
+        if sub_type == SourceSubType.DATABRICKS_SQL_WAREHOUSE and not onprem:
             try:
                 databricks_parameter_name = config_parameter_name(expected_name)
             except DatabricksConfigError:
@@ -1367,7 +1376,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
                     },
                 )
 
-        if sub_type in CONNECTOR_BACKED_SUB_TYPES:
+        if sub_type in CONNECTOR_BACKED_SUB_TYPES and not onprem:
             # Scoped to the sub-type whose CREATE writes the tag. For CUSTOM_CONNECTOR it
             # would spend a ListTagsForResource to learn nothing, and would turn a missing
             # athena:ListTagsForResource grant into a 500 on every existing source's delete.
@@ -1439,6 +1448,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
             (sub_type in FEDERATED_TEARDOWN_SUB_TYPES or not sub_type)
             and (glue_conn or athena_cat)
             and _FEDERATION_PROVISIONER_ROLE_ARN
+            and not onprem
         ):
             try:
                 admin_session = _federation_provisioner_session(session_prefix="delete", source_id=source_id)
@@ -1465,7 +1475,7 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
         # federated teardown because a teardown that fails answers 500 and the
         # source stays — revoking its grant first would leave a surviving source
         # unqueryable.
-        if sub_type == SourceSubType.GLUE_DATABASE.value:
+        if sub_type == SourceSubType.GLUE_DATABASE.value and not onprem:
             _revoke_native_lf_grant(item=item, namespace_id=namespace_id, source_id=source_id)
 
         # Before the handoff: the source sits DELETING for as long as teardown

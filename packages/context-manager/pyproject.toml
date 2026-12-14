@@ -78,6 +78,7 @@ onprem = [
     "neo4j>=5.20",
     "psycopg2-binary>=2.9",
     "pgvector>=0.3",
+    "trino>=0.333",
 ]
 
 [build-system]
