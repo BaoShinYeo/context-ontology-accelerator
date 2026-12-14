@@ -45,6 +45,7 @@ import boto3
 import httpx
 from coa_common import DEFAULT_EMBED_MODEL_ID
 from coa_common.constants import EVENT_SOURCE_PREFIX, GOVERNED_METRICS_ONTOLOGY_ID, URN_PREFIX
+from coa_common.message_bus import event_topic, get_message_bus
 from rdflib import RDFS, Graph, URIRef
 
 from coa_ontology import dynamo_store
@@ -772,25 +773,18 @@ def emit_ontology_deployed(namespace: str, version: int | None, deployment_id: s
     Raises on any failed entry so the ``notify`` step retries.
     """
     events = boto3.client("events", region_name=os.environ.get("AWS_REGION", "us-east-1"))
-    resp = events.put_events(
-        Entries=[
+    get_message_bus(events_client=events).publish(
+        event_topic(f"{EVENT_SOURCE_PREFIX}.ontology", "ontology.deployed"),
+        json.dumps(
             {
-                "Source": f"{EVENT_SOURCE_PREFIX}.ontology",
-                "DetailType": "ontology.deployed",
-                "Detail": json.dumps(
-                    {
-                        "namespace": namespace,
-                        "version": f"v{version}" if version else None,
-                        "deploymentId": deployment_id,
-                        "s3Bucket": dynamo_store._S3_BUCKET,
-                        "s3Prefix": f"{storage.PREFIX}/{namespace}/latest/",
-                    }
-                ),
+                "namespace": namespace,
+                "version": f"v{version}" if version else None,
+                "deploymentId": deployment_id,
+                "s3Bucket": dynamo_store._S3_BUCKET,
+                "s3Prefix": f"{storage.PREFIX}/{namespace}/latest/",
             }
-        ]
+        ),
     )
-    if resp.get("FailedEntryCount", 0):
-        raise RuntimeError(f"put_events reported FailedEntryCount={resp['FailedEntryCount']}: {resp.get('Entries')}")
 
 
 def _finish_deployed(namespace: str, deployment_id: str, progress: dict[str, str]) -> None:

@@ -27,6 +27,7 @@ from coa_common.domain_models import (
     Table,
 )
 from coa_common.metadata_store.reader import read_assets_for_datasource
+from coa_common.runtime_config import get_config_provider
 
 from coa_sources.database.enrichment.bedrock_client import BedrockClient
 from coa_sources.database.enrichment.prompts import build_system_prompt, build_user_prompt_segments
@@ -54,7 +55,7 @@ def _resolve_guardrail_id() -> str | None:
         return None
     try:
         ssm = boto3.client("ssm", region_name=AWS_REGION)
-        value = ssm.get_parameter(Name=GUARDRAIL_SSM_PARAM)["Parameter"]["Value"]
+        value = get_config_provider(client=ssm).get_parameter(GUARDRAIL_SSM_PARAM)
         logger.info("Resolved guardrail ID from SSM: %s", value)
         return value
     except Exception:

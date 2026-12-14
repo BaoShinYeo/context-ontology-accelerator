@@ -28,6 +28,7 @@ from coa_common import resolve_region
 from coa_common.dao import DynamoDBDAO
 from coa_common.datazone_forms import FORM_TYPE_NAME, build_forms_input, deserialize_form
 from coa_common.domain_models import Table
+from coa_common.message_bus import get_message_bus
 from coa_common.metadata_store import SMUSClient
 from coa_common.review_logic import apply_decision_to_table
 from coa_common.s3 import get_s3_client, read_file_bytes
@@ -247,9 +248,9 @@ def _enqueue_continuation(msg: BulkReviewMessage, next_token: str, tables_approv
         # No queue configured (e.g. a misconfigured env) — fail loud rather than
         # silently drop the remaining tables.
         raise RuntimeError("REVIEW_QUEUE_URL not configured; cannot continue bulk review paging")
-    _get_sqs().send_message(
-        QueueUrl=_REVIEW_QUEUE_URL,
-        MessageBody=json.dumps(
+    get_message_bus(sqs_client=_get_sqs()).publish(
+        _REVIEW_QUEUE_URL,
+        json.dumps(
             {
                 "namespaceId": msg.namespace_id,
                 "sourceId": msg.source_id,

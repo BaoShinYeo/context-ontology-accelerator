@@ -43,6 +43,8 @@ from coa_common.domain_models import (
     TechnicalMetadata,
     compute_schema_hash,
 )
+from coa_common.platform import is_onprem
+from coa_common.secrets import AwsSecretsManagerProvider, SecretsProviderError, get_secrets_provider
 
 from .base import ConnectionCheck, ConnectionTestResult
 from .dialects import MAX_ENUM_DISTINCT, Dialect, get_dialect
@@ -619,21 +621,29 @@ class JdbcConnector:
         external_id: str | None = None,
         namespace_id: str = "",
     ) -> tuple[str, str]:
-        """Retrieve username/password from Secrets Manager."""
-        session = self._get_session(region, cross_account_role_arn, external_id, namespace_id)
-        client = session.client("secretsmanager", region_name=region)
-        try:
-            resp = client.get_secret_value(SecretId=secret_arn)
-        except ClientError as e:
-            code = e.response["Error"]["Code"]
-            if code == "ResourceNotFoundException":
-                raise ValueError("Secret not found") from e
-            if code == "AccessDeniedException":
-                raise ValueError("Access denied to secret") from e
-            raise
-        if "SecretString" not in resp:
-            raise ValueError("Secret must be stored as a string, not binary")
-        secret = json.loads(resp["SecretString"])
+        """Retrieve username/password from the platform's secret store."""
+        if is_onprem():
+            try:
+                secret_string = get_secrets_provider().get_secret_string(secret_arn)
+            except SecretsProviderError as e:
+                if e.reason == "not-found":
+                    raise ValueError("Secret not found") from e
+                if e.reason == "access-denied":
+                    raise ValueError("Access denied to secret") from e
+                raise
+        else:
+            session = self._get_session(region, cross_account_role_arn, external_id, namespace_id)
+            client = session.client("secretsmanager", region_name=region)
+            try:
+                secret_string = AwsSecretsManagerProvider(client=client).get_secret_string(secret_arn)
+            except ClientError as e:
+                code = e.response["Error"]["Code"]
+                if code == "ResourceNotFoundException":
+                    raise ValueError("Secret not found") from e
+                if code == "AccessDeniedException":
+                    raise ValueError("Access denied to secret") from e
+                raise
+        secret = json.loads(secret_string)
         if "username" not in secret or "password" not in secret:
             raise ValueError("Secret must contain 'username' and 'password' keys")
         return secret["username"], secret["password"]
