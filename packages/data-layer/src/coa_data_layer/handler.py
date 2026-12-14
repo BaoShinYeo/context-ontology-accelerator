@@ -25,7 +25,7 @@ from contextvars import ContextVar
 from typing import Any, TypeGuard
 from urllib import request as urllib_request
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -36,6 +36,7 @@ from coa_common.constants import (
     validate_namespace_id,
     validate_query_text,
 )
+from coa_common.platform import is_onprem
 from coa_common.principal_keys import authorizer_groups
 from coa_common.smithy_shapes import normalize_dimensions
 
@@ -43,7 +44,6 @@ from coa_data_layer import contract
 
 logger = logging.getLogger(__name__)
 
-RUNTIME_ARN = os.environ["AGENTCORE_RUNTIME_ARN"]
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 
 # Ontology-api-proxy Lambda that fronts the ontology-engine's FastAPI. The MCP
@@ -52,9 +52,20 @@ REGION = os.environ.get("AWS_REGION", "us-east-1")
 # ontology.
 ONTOLOGY_PROXY_LAMBDA_ARN = os.environ.get(ONTOLOGY_PROXY_LAMBDA_ARN_ENV, "")
 
-AGENTCORE_ENDPOINT = f"https://bedrock-agentcore.{REGION}.amazonaws.com"
-ENCODED_ARN = quote(RUNTIME_ARN, safe="")
-INVOKE_URL = f"{AGENTCORE_ENDPOINT}/runtimes/{ENCODED_ARN}/invocations?qualifier=DEFAULT"
+# On-prem there is no AgentCore Runtime or Lambda: the Context Manager is a plain
+# HTTP service at COA_SERVE_URL and the ontology API (the same proxy handler) is
+# served at COA_ONTOLOGY_ENGINE_URL.
+ONPREM = is_onprem()
+ONTOLOGY_ENGINE_URL = os.environ.get("COA_ONTOLOGY_ENGINE_URL", "").rstrip("/")
+if ONPREM:
+    RUNTIME_ARN = ""
+    INVOKE_URL = f"{os.environ['COA_SERVE_URL'].rstrip('/')}/invocations"
+else:
+    RUNTIME_ARN = os.environ["AGENTCORE_RUNTIME_ARN"]
+    AGENTCORE_ENDPOINT = f"https://bedrock-agentcore.{REGION}.amazonaws.com"
+    ENCODED_ARN = quote(RUNTIME_ARN, safe="")
+    INVOKE_URL = f"{AGENTCORE_ENDPOINT}/runtimes/{ENCODED_ARN}/invocations?qualifier=DEFAULT"
+_SCHEMA_HTTP_TIMEOUT_S = 28
 
 # Lambda client for the ontology-api-proxy invocation. Created lazily so that
 # the handler still loads in test environments that don't stub boto3.
@@ -696,6 +707,35 @@ def _handle_graph_traverse(namespace: str, event: dict) -> dict:
     )
 
 
+class _SchemaBackendError(Exception):
+    """The on-prem schema backend could not be reached or did not answer usably."""
+
+
+def _get_schema_over_http(proxy_event: dict) -> dict:
+    """GET the proxy event's path from ``COA_ONTOLOGY_ENGINE_URL``; the response in the Lambda proxy shape.
+
+    An HTTP error status is a response (its body carries the backend's message),
+    not a failure; only transport errors raise.
+    """
+    query = proxy_event.get("queryStringParameters") or {}
+    url = f"{ONTOLOGY_ENGINE_URL}{quote(proxy_event['path'])}"
+    if query:
+        url = f"{url}?{urlencode(query)}"
+    req = urllib_request.Request(url, headers=proxy_event["headers"], method="GET")
+    try:
+        with urllib_request.urlopen(req, timeout=_SCHEMA_HTTP_TIMEOUT_S) as resp:
+            return {"statusCode": resp.status, "body": resp.read().decode("utf-8")}
+    except HTTPError as exc:
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        finally:
+            exc.close()
+        return {"statusCode": exc.code, "body": body}
+    except (URLError, TimeoutError, OSError) as exc:
+        logger.warning("describe_schema_http_failed error=%s", exc)
+        raise _SchemaBackendError("Failed to reach schema backend") from exc
+
+
 def _handle_describe_schema(namespace: str, event: dict) -> dict:
     """Describe the namespace's queryable schema.
 
@@ -703,9 +743,13 @@ def _handle_describe_schema(namespace: str, event: dict) -> dict:
     same source MCP's ``describe_schema`` tool reads. This handler is the
     only place in the data layer that does not go through the Context
     Manager, because the schema query is pure Neptune SPARQL and doesn't
-    involve any tiered orchestration.
+    involve any tiered orchestration. On-prem the same request goes over HTTP
+    to ``COA_ONTOLOGY_ENGINE_URL``.
     """
-    if not ONTOLOGY_PROXY_LAMBDA_ARN:
+    if ONPREM:
+        if not ONTOLOGY_ENGINE_URL:
+            return _error_response(501, "DescribeSchema unavailable: COA_ONTOLOGY_ENGINE_URL not configured")
+    elif not ONTOLOGY_PROXY_LAMBDA_ARN:
         return _error_response(501, "DescribeSchema unavailable: ONTOLOGY_PROXY_LAMBDA_ARN not configured")
 
     query = event.get("queryStringParameters") or {}
@@ -735,34 +779,40 @@ def _handle_describe_schema(namespace: str, event: dict) -> dict:
         "requestContext": request_context,
     }
 
-    # Map invoke failures to a 502 naming the schema backend, not the Context Manager.
-    try:
-        response = _get_lambda_client().invoke(
-            FunctionName=ONTOLOGY_PROXY_LAMBDA_ARN,
-            InvocationType="RequestResponse",
-            Payload=json.dumps(proxy_event).encode("utf-8"),
-        )
-    except (ClientError, BotoCoreError) as exc:
-        logger.exception("describe_schema_invoke_failed", exc_info=exc)
-        return _error_response(502, "Failed to invoke schema backend Lambda")
+    if ONPREM:
+        try:
+            proxy_response = _get_schema_over_http(proxy_event)
+        except _SchemaBackendError as exc:
+            return _error_response(502, str(exc))
+    else:
+        # Map invoke failures to a 502 naming the schema backend, not the Context Manager.
+        try:
+            response = _get_lambda_client().invoke(
+                FunctionName=ONTOLOGY_PROXY_LAMBDA_ARN,
+                InvocationType="RequestResponse",
+                Payload=json.dumps(proxy_event).encode("utf-8"),
+            )
+        except (ClientError, BotoCoreError) as exc:
+            logger.exception("describe_schema_invoke_failed", exc_info=exc)
+            return _error_response(502, "Failed to invoke schema backend Lambda")
 
-    if "FunctionError" in response:
-        # The payload can carry ARNs and tracebacks: log a preview, return a generic message.
-        err_preview = response["Payload"].read().decode("utf-8", errors="replace")[:500]
-        logger.warning(
-            "describe_schema_function_error function_error=%s request_id=%s err_preview=%s",
-            response.get("FunctionError"),
-            response.get("ResponseMetadata", {}).get("RequestId"),
-            err_preview,
-        )
-        return _error_response(502, "Schema backend failed")
+        if "FunctionError" in response:
+            # The payload can carry ARNs and tracebacks: log a preview, return a generic message.
+            err_preview = response["Payload"].read().decode("utf-8", errors="replace")[:500]
+            logger.warning(
+                "describe_schema_function_error function_error=%s request_id=%s err_preview=%s",
+                response.get("FunctionError"),
+                response.get("ResponseMetadata", {}).get("RequestId"),
+                err_preview,
+            )
+            return _error_response(502, "Schema backend failed")
 
-    # A successful invoke can still return a non-JSON payload.
-    try:
-        proxy_response = json.loads(response["Payload"].read().decode("utf-8"))
-    except ValueError as exc:
-        logger.warning("describe_schema_invalid_envelope", exc_info=exc)
-        return _error_response(502, "Schema backend returned invalid JSON")
+        # A successful invoke can still return a non-JSON payload.
+        try:
+            proxy_response = json.loads(response["Payload"].read().decode("utf-8"))
+        except ValueError as exc:
+            logger.warning("describe_schema_invalid_envelope", exc_info=exc)
+            return _error_response(502, "Schema backend returned invalid JSON")
 
     status_code = proxy_response.get("statusCode", 200)
     body_str = proxy_response.get("body", "{}")
