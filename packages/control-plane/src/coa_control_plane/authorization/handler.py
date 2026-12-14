@@ -54,6 +54,7 @@ from coa_common.auth import (
 from coa_common.dao import DatastoreDAO
 from coa_common.dao.base import QueryParams
 from coa_common.dao.factory import build_dao
+from coa_common.platform import is_onprem
 
 from coa_control_plane.authorization.metrics import emit_authorization_deny, emit_authorizer_error
 
@@ -83,6 +84,12 @@ def _get_token_authorizer() -> TokenAuthorizer:
     if _token_authorizer is not None:
         return _token_authorizer
 
+    if is_onprem():
+        from coa_common.http_authorizer import build_oidc_token_authorizer
+
+        _token_authorizer = build_oidc_token_authorizer()
+        return _token_authorizer
+
     _token_authorizer = build_token_authorizer(
         issuer=os.environ["JWKS_ISSUER"],
         region=os.environ["AWS_REGION"],
@@ -91,6 +98,16 @@ def _get_token_authorizer() -> TokenAuthorizer:
         group_claim_name=os.environ.get("GROUP_CLAIM_NAME", "groups"),
     )
     return _token_authorizer
+
+
+def _table_dao(table_name: str, region: str | None) -> DatastoreDAO:
+    """DAO for one of the authorizer's tables, failing fast (it runs on every gated request)."""
+    if is_onprem():
+        # Imported at call time so tests can swap the factory module; on-prem needs no region.
+        from coa_common.dao.factory import build_dao as build_onprem_dao
+
+        return build_onprem_dao(table_name)
+    return build_dao(table_name, region=region, config=sync_boto_config())
 
 
 _cache_invalidation_dao: DatastoreDAO | None = None
@@ -141,8 +158,13 @@ def _get_cache_invalidation_dao() -> DatastoreDAO | None:
         return None
     # The authorizer runs on every gated request (result caching is disabled).
     # Fail fast instead of inheriting the DAO's 30-second/three-attempt default.
-    _cache_invalidation_dao = build_dao(table, region=os.environ["AWS_REGION"], config=sync_boto_config())
+    _cache_invalidation_dao = _table_dao(table, _region())
     return _cache_invalidation_dao
+
+
+def _region() -> str:
+    """``AWS_REGION``; only the AWS DAOs need it, so on-prem it may be unset."""
+    return os.environ.get("AWS_REGION", "") if is_onprem() else os.environ["AWS_REGION"]
 
 
 def _check_cache_version() -> None:
@@ -186,12 +208,12 @@ def _get_namespaces_dao() -> DatastoreDAO:
         return _namespaces_dao
     table = os.environ.get("NAMESPACES_TABLE_NAME")
     region = os.environ.get("AWS_REGION")
-    if not table or not region:
+    if not table or not (region or is_onprem()):
         raise RuntimeError(
             "NAMESPACES_TABLE_NAME and AWS_REGION must be configured to evaluate the ARCHIVED namespace mutation guard"
         )
     # Same synchronous-authorizer rationale as _get_cache_invalidation_dao above.
-    _namespaces_dao = build_dao(table, region=region, config=sync_boto_config())
+    _namespaces_dao = _table_dao(table, region)
     return _namespaces_dao
 
 
@@ -998,7 +1020,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
         emit_authorizer_error(reason="no_principal")
         return _build_policy("", "Deny", method_arn)
 
-    region = os.environ["AWS_REGION"]
+    region = _region()
     rrm_table = os.environ.get("RESOURCE_ROLE_MAPPINGS_TABLE_NAME")
     roles_table = os.environ.get("ROLES_TABLE_NAME")
 
@@ -1008,7 +1030,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     if rrm_table:
         # Role resolution runs on every gated request. Fail fast instead of
         # inheriting the DAO's background 30-second/three-attempt default.
-        rrm_dao = build_dao(rrm_table, region=region, config=sync_boto_config())
+        rrm_dao = _table_dao(rrm_table, region)
         try:
             global_roles, resource_roles = _resolve_roles(principal_id, result.groups, rrm_dao)
         except Exception:
@@ -1046,7 +1068,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG
     if roles_table:
         # Cedar evaluation runs on every gated request. Same fail-fast
         # rationale as rrm_dao above.
-        roles_dao = build_dao(roles_table, region=region, config=sync_boto_config())
+        roles_dao = _table_dao(roles_table, region)
 
         try:
             # One policy load per invocation, reused below for every
