@@ -137,7 +137,8 @@ from coa_common.constants import (
     validate_id,
     validate_namespace_scoped_key,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.embeddings import make_llama_index_embedding
 from coa_common.language_tags import describe_language, needs_language_instruction
 from coa_common.logging import setup_logging
@@ -415,7 +416,7 @@ class CommitOutcomeUnknownError(RuntimeError):
 
 
 def _update_source_for_run(
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     key: dict[str, str],
     update_fields: dict[str, object],
     *,
@@ -570,12 +571,12 @@ def _run_fence_check(table: str, key: dict[str, str], run_id: str, generation: i
     resource must not be shared between threads. The DAO is built on the
     first beat, so a task whose heartbeat is disabled never creates it.
     """
-    dao: DynamoDBDAO | None = None
+    dao: DatastoreDAO | None = None
 
     def _check() -> bool:
         nonlocal dao
         if dao is None:
-            dao = DynamoDBDAO(table, region=AWS_REGION)
+            dao = build_dao(table, region=AWS_REGION)
         return _owns_run(dao.get(key, consistent_read=True), run_id, generation)
 
     return _check
@@ -658,7 +659,7 @@ def _committed_pointer_is_original(item: dict, previous: str) -> bool:
 
 
 def _reconcile_commit(
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     key: dict[str, str],
     previous: str,
     commit_error: BaseException,
@@ -705,7 +706,7 @@ def _reconcile_commit(
     raise _commit_outcome_unknown(last_error) from last_error
 
 
-def _commit_run(ddb: DynamoDBDAO, key: dict[str, str]) -> None:
+def _commit_run(ddb: DatastoreDAO, key: dict[str, str]) -> None:
     """Atomically publish this run under its run fence and prior committed pointer.
 
     The conditional update is idempotent and retried only after a strong read
@@ -1782,7 +1783,7 @@ def _run_continuous(
     vector_store_uri: str,
     tenant_id: str,
     indexing_config,
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     ddb_key: dict,
     progress_monitor,
 ) -> tuple[int, int]:
@@ -1854,7 +1855,7 @@ def _stage_failure_message(code: str) -> str:
 def _check_backend_health(
     graph_store_uri: str,
     vector_store_uri: str,
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     ddb_key: dict,
 ) -> bool:
     """Verify graph store and vector store are reachable before starting the build.
@@ -1918,7 +1919,7 @@ def _run_separated(
     bucket_name: str,
     namespace_id: str,
     doc_source_id: str,
-    ddb: DynamoDBDAO,
+    ddb: DatastoreDAO,
     ddb_key: dict,
     progress_monitor,
 ) -> tuple[int, int]:
@@ -2083,7 +2084,7 @@ def main() -> None:
         generation=generation,
     )
 
-    ddb = DynamoDBDAO(ddb_table, region=AWS_REGION)
+    ddb = build_dao(ddb_table, region=AWS_REGION)
     ddb_key = {"PK": f"NS#{namespace_id}", "SK": f"SRC#{doc_source_id}"}
 
     # Ownership check before this task touches metrics, Neptune or OpenSearch.

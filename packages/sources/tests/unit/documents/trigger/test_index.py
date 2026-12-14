@@ -684,7 +684,7 @@ def _ns_dao(item=None, error=None):
 class TestNamespaceLanguage:
     @pytest.mark.parametrize("snapshot", ["ja", "", "ja_JP"])
     @patch.object(index, "_NAMESPACES_TABLE", "namespaces")
-    @patch.object(index, "DynamoDBDAO")
+    @patch.object(index, "build_dao")
     @patch.object(index, "sfn_client")
     def test_present_snapshot_is_forwarded_without_reading_the_namespace(self, mock_sfn, mock_dao_cls, snapshot):
         # An invalid or empty snapshot is forwarded unchanged for the KG-build task
@@ -697,7 +697,7 @@ class TestNamespaceLanguage:
 
     @pytest.mark.parametrize(("item", "expected"), [({"language": "ja"}, "ja"), ({}, "en")])
     @patch.object(index, "_NAMESPACES_TABLE", "namespaces")
-    @patch.object(index, "DynamoDBDAO")
+    @patch.object(index, "build_dao")
     @patch.object(index, "sfn_client")
     def test_pre_snapshot_message_resolves_once_from_the_namespace(self, mock_sfn, mock_dao_cls, item, expected):
         mock_dao_cls.return_value = _ns_dao({"PK": "NS#x", "SK": "METADATA", **item})
@@ -710,7 +710,7 @@ class TestNamespaceLanguage:
 
     @pytest.mark.parametrize("item", [None, {"language": "ja_JP"}])
     @patch.object(index, "_NAMESPACES_TABLE", "namespaces")
-    @patch.object(index, "DynamoDBDAO")
+    @patch.object(index, "build_dao")
     @patch.object(index, "sfn_client")
     def test_unresolvable_namespace_forwards_empty_not_english(self, mock_sfn, mock_dao_cls, item):
         # Missing namespace or unsupported stored value: the KG-build task
@@ -721,7 +721,7 @@ class TestNamespaceLanguage:
         assert call_input["namespace_language"] == ""
 
     @patch.object(index, "_NAMESPACES_TABLE", "namespaces")
-    @patch.object(index, "DynamoDBDAO")
+    @patch.object(index, "build_dao")
     @patch.object(index, "sfn_client")
     def test_null_snapshot_is_forwarded_as_empty_without_reading_the_namespace(self, mock_sfn, mock_dao_cls):
         # A message carrying the key, even as null, is forwarded as "" for the
@@ -733,7 +733,7 @@ class TestNamespaceLanguage:
         mock_dao_cls.assert_not_called()
 
     @patch.object(index, "_NAMESPACES_TABLE", "")
-    @patch.object(index, "DynamoDBDAO")
+    @patch.object(index, "build_dao")
     @patch.object(index, "sfn_client")
     def test_pre_snapshot_message_without_namespaces_table_forwards_empty(self, mock_sfn, mock_dao_cls):
         # Misconfigured trigger: the execution still starts, and the KG-build
@@ -745,7 +745,7 @@ class TestNamespaceLanguage:
         mock_dao_cls.assert_not_called()
 
     @patch.object(index, "_NAMESPACES_TABLE", "namespaces")
-    @patch.object(index, "DynamoDBDAO")
+    @patch.object(index, "build_dao")
     @patch.object(index, "sfn_client")
     def test_namespace_read_error_is_retried_not_defaulted(self, mock_sfn, mock_dao_cls):
         error = ClientError({"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "x"}}, "GetItem")

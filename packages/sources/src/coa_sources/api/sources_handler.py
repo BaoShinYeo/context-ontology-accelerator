@@ -52,8 +52,9 @@ from coa_common.constants import (
     validate_namespace_id,
     validate_source_id,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
 from coa_common.dao.base import QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.idempotency import idempotent_create
 from coa_common.language_tags import LanguageTagError
 from coa_common.logging import setup_logging
@@ -188,39 +189,39 @@ _DETAIL_CONFIG_KEYS: dict[str, str] = {
 _FALLBACK_CONFIG_KEY = "glueConfiguration"
 
 
-_dao: DynamoDBDAO | None = None
-_scan_dao: DynamoDBDAO | None = None
-_ns_dao: DynamoDBDAO | None = None
+_dao: DatastoreDAO | None = None
+_scan_dao: DatastoreDAO | None = None
+_ns_dao: DatastoreDAO | None = None
 _sqs = None
 _s3 = None
 _sfn = None
 _sts = None
 
 
-def _get_dao() -> DynamoDBDAO:
+def _get_dao() -> DatastoreDAO:
     global _dao
     if _dao is None:
         if not _SOURCES_TABLE:
             raise RuntimeError("SOURCES_TABLE env var not set")
-        _dao = DynamoDBDAO(_SOURCES_TABLE, region=_AWS_REGION)
+        _dao = build_dao(_SOURCES_TABLE, region=_AWS_REGION)
     return _dao
 
 
-def _get_scan_dao() -> DynamoDBDAO:
+def _get_scan_dao() -> DatastoreDAO:
     global _scan_dao
     if _scan_dao is None:
         if not _SOURCE_SCAN_JOBS_TABLE:
             raise RuntimeError("SOURCE_SCAN_JOBS_TABLE env var not set")
-        _scan_dao = DynamoDBDAO(_SOURCE_SCAN_JOBS_TABLE, region=_AWS_REGION)
+        _scan_dao = build_dao(_SOURCE_SCAN_JOBS_TABLE, region=_AWS_REGION)
     return _scan_dao
 
 
-def _get_ns_dao() -> DynamoDBDAO:
+def _get_ns_dao() -> DatastoreDAO:
     global _ns_dao
     if _ns_dao is None:
         if not _NAMESPACES_TABLE:
             raise RuntimeError("NAMESPACES_TABLE env var not set")
-        _ns_dao = DynamoDBDAO(_NAMESPACES_TABLE, region=_AWS_REGION)
+        _ns_dao = build_dao(_NAMESPACES_TABLE, region=_AWS_REGION)
     return _ns_dao
 
 
@@ -1668,7 +1669,7 @@ def _release_graph_cluster_claim(namespace_id: str, source_id: str, claim_pk: st
         logger.warning("graph_cluster_claim_release_failed", source_id=source_id, namespace_id=namespace_id)
 
 
-def _other_source_holds_claim(dao: DynamoDBDAO, namespace_id: str, source_id: str, claim_pk: str) -> bool:
+def _other_source_holds_claim(dao: DatastoreDAO, namespace_id: str, source_id: str, claim_pk: str) -> bool:
     start: dict[str, Any] | None = None
     while True:
         page = dao.query(
@@ -1748,7 +1749,7 @@ def _stop_exact_execution(execution_arn: str, source_id: str, run_id: str, gener
 
 
 def _finalize_stop_status(
-    dao: DynamoDBDAO,
+    dao: DatastoreDAO,
     source_key: dict[str, str],
     source_id: str,
     run_id: str,
@@ -1804,7 +1805,7 @@ def _cleanup_execution_arn(name: str) -> str:
 
 
 def _advance_stop_cleanup_attempt(
-    dao: DynamoDBDAO, source_key: dict[str, str], source_id: str, run_id: str, generation: int, attempt: int
+    dao: DatastoreDAO, source_key: dict[str, str], source_id: str, run_id: str, generation: int, attempt: int
 ) -> dict[str, Any] | None:
     """Move a ``STOPPING`` source whose cleanup attempt closed to the next attempt.
 
@@ -1835,7 +1836,7 @@ def _advance_stop_cleanup_attempt(
     return dao.get(source_key, consistent_read=True)
 
 
-def _start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DynamoDBDAO) -> bool:
+def _start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DatastoreDAO) -> bool:
     """Start (or re-attach to) the run cleanup execution of a STOPPING source.
 
     The name is derived from run, generation and cleanup attempt and the input
@@ -1854,7 +1855,7 @@ def _start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any],
     return started
 
 
-def _try_start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DynamoDBDAO) -> bool:
+def _try_start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, Any], dao: DatastoreDAO) -> bool:
     if not _RUN_CLEANUP_STATE_MACHINE_ARN:
         logger.error("run_cleanup_state_machine_not_configured", source_id=source_id)
         return False
@@ -1915,7 +1916,7 @@ def _try_start_stop_cleanup(namespace_id: str, source_id: str, item: dict[str, A
 
 
 def _restart_stop_cleanup(
-    dao: DynamoDBDAO, source_key: dict[str, str], item: dict[str, Any], namespace_id: str, source_id: str
+    dao: DatastoreDAO, source_key: dict[str, str], item: dict[str, Any], namespace_id: str, source_id: str
 ) -> dict[str, Any]:
     """A stop on ``STOPPING`` or ``STOP_FAILED`` with the same run (re)starts the cleanup.
 
@@ -2177,7 +2178,7 @@ def _handle_stop_ingestion(event: dict[str, Any], namespace_id: str, source_id: 
 
 
 def _restore_document_rescan_failure(
-    dao: DynamoDBDAO,
+    dao: DatastoreDAO,
     source_key: dict[str, str],
     source_id: str,
     run_id: str,

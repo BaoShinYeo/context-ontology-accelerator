@@ -103,7 +103,7 @@ class TestResolveAccessibleNamespaceIds:
 class TestGlobalRoleUser:
     """Users with global roles see all namespaces (no status filter)."""
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_returns_all_namespaces(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -118,7 +118,7 @@ class TestGlobalRoleUser:
         assert len(body["namespaces"]) == 2
         assert "nextToken" not in body
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_includes_all_statuses(self, mock_dao_cls):
         """Global users see archived namespaces too."""
         mock_ns_dao = MagicMock()
@@ -135,7 +135,7 @@ class TestGlobalRoleUser:
         statuses = {ns["status"] for ns in body["namespaces"]}
         assert "ARCHIVED" in statuses
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_pagination_token_returned(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -152,7 +152,7 @@ class TestGlobalRoleUser:
         body = json.loads(resp["body"])
         assert "nextToken" in body
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_next_token_passed_to_scan(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -170,7 +170,7 @@ class TestGlobalRoleUser:
         call_kwargs = mock_ns_dao.scan.call_args[1]
         assert call_kwargs["exclusive_start_key"] == {"PK": "NS#11111111-1111-1111-1111-111111111111", "SK": "METADATA"}
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_scan_loops_until_limit_reached(self, mock_dao_cls):
         """Verifies the scan loops when first pass returns fewer items than limit."""
         mock_ns_dao = MagicMock()
@@ -192,7 +192,7 @@ class TestGlobalRoleUser:
         assert len(body["namespaces"]) == 1
         assert mock_ns_dao.scan.call_count == 2
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_single_page_over_limit_with_no_last_evaluated_key_still_paginates(self, mock_dao_cls):
         """A scan page with more matches than `limit` and no LastEvaluatedKey still emits a nextToken."""
         mock_ns_dao = MagicMock()
@@ -228,7 +228,7 @@ class TestGlobalRoleUser:
 class TestScopedUser:
     """Users without global roles see only namespaces they have roles for."""
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_returns_only_assigned_namespaces(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -246,7 +246,7 @@ class TestScopedUser:
         assert len(body["namespaces"]) == 1
         assert body["namespaces"][0]["namespaceId"] == "11111111-1111-1111-1111-111111111111"
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_unknown_global_role_does_not_bypass_namespace_filter(self, mock_dao_cls):
         """Only built-in cross-namespace roles may trigger a full table scan."""
         mock_ns_dao = MagicMock()
@@ -265,7 +265,7 @@ class TestScopedUser:
         assert [ns["namespaceId"] for ns in body["namespaces"]] == [NS_ITEM["namespaceId"]]
         mock_ns_dao.scan.assert_not_called()
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_no_roles_returns_empty(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -279,7 +279,7 @@ class TestScopedUser:
         body = json.loads(resp["body"])
         assert body["namespaces"] == []
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_group_roles_included(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -304,7 +304,7 @@ class TestScopedUser:
         assert len(body["namespaces"]) == 1
         assert body["namespaces"][0]["namespaceId"] == "22222222-2222-2222-2222-222222222222"
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_deduplicates_namespace_ids(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -330,7 +330,7 @@ class TestScopedUser:
         keys = mock_ns_dao.batch_get.call_args[0][0]
         assert len(keys) == 1
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_pagination_for_scoped_user(self, mock_dao_cls):
         """Scoped users get paginated results with nextToken."""
         mock_ns_dao = MagicMock()
@@ -388,7 +388,7 @@ class TestScopedUser:
         assert body2["namespaces"][0]["name"] == "gamma"
         assert "nextToken" not in body2
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_queries_with_begins_with_namespace_prefix(self, mock_dao_cls):
         """Verifies the PrincipalIndex query uses begins_with to filter by resource type."""
         mock_ns_dao = MagicMock()
@@ -444,7 +444,7 @@ class TestNextTokenShape:
     """Each listing accepts only the token shape it mints: a scan key or an offset."""
 
     @pytest.mark.parametrize("token", [*_FOREIGN_TOKENS, base64.b64encode(b"5").decode()])
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_cross_namespace_listing_malformed_token_returns_400(self, mock_dao_cls, token):
         mock_ns_dao = MagicMock()
         mock_dao_cls.side_effect = [mock_ns_dao, MagicMock()]
@@ -464,7 +464,7 @@ class TestNextTokenShape:
             base64.b64encode(b" 2").decode(),
         ],
     )
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_scoped_listing_malformed_token_returns_400(self, mock_dao_cls, token):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -476,7 +476,7 @@ class TestNextTokenShape:
         assert json.loads(resp["body"]) == {"message": "Invalid nextToken"}
         mock_mappings_dao.query_all.assert_not_called()
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_scan_key_rejected_by_dynamodb_returns_400(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_dao_cls.side_effect = [mock_ns_dao, MagicMock()]
@@ -494,7 +494,7 @@ class TestNextTokenShape:
 class TestResponseShape:
     """Verify the response matches the Smithy ListNamespacesOutput shape."""
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_namespace_summary_fields(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -514,7 +514,7 @@ class TestResponseShape:
 
 
 class TestErrorHandling:
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_unexpected_error_returns_500(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()
@@ -530,7 +530,7 @@ class TestErrorHandling:
 
 
 class TestNamespaceLanguage:
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_global_list_reads_legacy_items_as_en(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_dao_cls.side_effect = [mock_ns_dao, MagicMock()]
@@ -541,7 +541,7 @@ class TestNamespaceLanguage:
         languages = {ns["name"]: ns["language"] for ns in json.loads(resp["body"])["namespaces"]}
         assert languages == {"sales": "en", "marketing": "ja"}
 
-    @patch("coa_control_plane.namespace.list_handler.DynamoDBDAO")
+    @patch("coa_control_plane.namespace.list_handler.build_dao")
     def test_scoped_list_reads_legacy_items_as_en(self, mock_dao_cls):
         mock_ns_dao = MagicMock()
         mock_mappings_dao = MagicMock()

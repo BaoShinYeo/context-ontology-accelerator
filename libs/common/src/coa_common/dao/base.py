@@ -48,8 +48,13 @@ class DatastoreDAO(ABC):
         *,
         projection: list[str] | None = None,
         consistent_read: bool = False,
+        raise_on_missing_table: bool = False,
     ) -> dict[str, Any] | None:
-        """Fetch a single item by primary key. Returns ``None`` if not found."""
+        """Fetch a single item by primary key.
+
+        Returns ``None`` if not found, or if the table is missing unless
+        ``raise_on_missing_table`` asks for its ``ResourceNotFoundException``.
+        """
 
     @abstractmethod
     def get_attribute(self, key: dict[str, Any], attribute: str) -> Any | None:
@@ -131,6 +136,10 @@ class DatastoreDAO(ABC):
 
         Returns the new value after the increment.
         """
+
+    @abstractmethod
+    def atomic_add(self, key: dict[str, Any], increments: dict[str, Any]) -> None:
+        """Atomically add a delta to each named numeric attribute in one write. No-op if empty."""
 
     @abstractmethod
     def batch_get(self, keys: list[dict[str, Any]]) -> list[dict[str, Any]]:

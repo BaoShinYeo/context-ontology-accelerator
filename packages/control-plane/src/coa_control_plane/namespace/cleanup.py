@@ -21,7 +21,8 @@ import boto3
 import structlog
 from coa_common import async_boto_config
 from coa_common.constants import graphrag_index_names
-from coa_common.dao import DynamoDBDAO, QueryParams
+from coa_common.dao import QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.opensearch import AossVectorClient
 
 logger = structlog.get_logger(__name__)
@@ -151,7 +152,7 @@ def delete_namespace_records(namespace_id: str, namespace_name: str | None) -> N
 def _delete_all_by_index(table_name: str, index_name: str, pk_attr: str, pk_value: str) -> None:
     """Query all items from a GSI and batch-delete them."""
     region = os.environ["AWS_REGION"]
-    dao = DynamoDBDAO(table_name, region=region)
+    dao = build_dao(table_name, region=region)
     items = dao.query_all(
         QueryParams(
             key_condition="#pk = :val",
@@ -169,7 +170,7 @@ def _delete_all_by_index(table_name: str, index_name: str, pk_attr: str, pk_valu
 def _delete_all_by_pk(table_name: str, pk_value: str) -> None:
     """Query all items by PK and batch-delete them."""
     region = os.environ["AWS_REGION"]
-    dao = DynamoDBDAO(table_name, region=region)
+    dao = build_dao(table_name, region=region)
     items = dao.query_all(
         QueryParams(
             key_condition="PK = :pk",

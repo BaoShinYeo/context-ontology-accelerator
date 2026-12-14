@@ -90,7 +90,7 @@ class TestHandler:
     @patch("coa_control_plane.authorization.handler._check_cache_version")
     @patch("coa_control_plane.authorization.handler._evaluate_cedar", return_value=True)
     @patch("coa_control_plane.authorization.handler._resolve_roles", return_value=(["ADMIN"], []))
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_allow_on_valid_token(
         self, mock_dao_cls, mock_resolve, mock_cedar, mock_cache_check, env_vars, valid_result, apigw_event
     ):
@@ -148,7 +148,7 @@ class TestHandler:
 
 
 class TestCacheInvalidation:
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_role_cache_cleared_on_version_bump(self, mock_dao_cls, env_vars):
         import coa_control_plane.authorization.handler as h
         from coa_control_plane.authorization.handler import _check_cache_version, _roles_cache
@@ -166,7 +166,7 @@ class TestCacheInvalidation:
         assert len(_roles_cache) == 0
         assert h._local_cache_version == 2
 
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_role_cache_not_cleared_when_version_matches(self, mock_dao_cls, env_vars):
         import coa_control_plane.authorization.handler as h
         from coa_control_plane.authorization.handler import _check_cache_version, _roles_cache
@@ -190,7 +190,7 @@ class TestSyncTimeoutProfile:
     inherit the DAO's background 30-second/three-attempt default.
     """
 
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_cache_invalidation_dao_uses_sync_timeout_profile(self, mock_dao_cls, env_vars):
         from coa_control_plane.authorization.handler import _get_cache_invalidation_dao
 
@@ -200,7 +200,7 @@ class TestSyncTimeoutProfile:
         assert config.read_timeout == 8
         assert config.retries["max_attempts"] == 2
 
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_namespaces_dao_uses_sync_timeout_profile(self, mock_dao_cls, env_vars):
         from coa_control_plane.authorization.handler import _get_namespaces_dao
 
@@ -213,7 +213,7 @@ class TestSyncTimeoutProfile:
     @patch("coa_control_plane.authorization.handler._check_cache_version")
     @patch("coa_control_plane.authorization.handler._evaluate_cedar", return_value=True)
     @patch("coa_control_plane.authorization.handler._resolve_roles", return_value=(["ADMIN"], []))
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_rrm_and_roles_daos_use_sync_timeout_profile(
         self, mock_dao_cls, mock_resolve, mock_cedar, mock_cache_check, env_vars, valid_result, apigw_event
     ):
@@ -447,7 +447,7 @@ class TestDevModeDenial:
     """Without ROLES_TABLE_NAME, requests are denied unless ALLOW_WITHOUT_ROLES=true."""
 
     @patch("coa_control_plane.authorization.handler._check_cache_version")
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_deny_without_roles_table_by_default(
         self, mock_dao_cls, mock_cache_check, valid_result, apigw_event, monkeypatch
     ):
@@ -469,7 +469,7 @@ class TestDevModeDenial:
         assert result["policyDocument"]["Statement"][0]["Effect"] == "Deny"
 
     @patch("coa_control_plane.authorization.handler._check_cache_version")
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_allow_with_explicit_dev_mode(self, mock_dao_cls, mock_cache_check, valid_result, apigw_event, monkeypatch):
         monkeypatch.setenv("JWKS_ISSUER", "https://login.corp.com")
         monkeypatch.setenv("AWS_REGION", "us-east-1")
@@ -492,7 +492,7 @@ class TestDevModeDenial:
 class TestRoleResolutionErrorHandling:
     @patch("coa_control_plane.authorization.handler._check_cache_version")
     @patch("coa_control_plane.authorization.handler._resolve_roles", side_effect=Exception("DDB throttle"))
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_deny_on_role_resolution_failure(
         self, mock_dao_cls, mock_resolve, mock_cache_check, env_vars, valid_result, apigw_event
     ):
@@ -512,7 +512,7 @@ class TestCedarEvaluationErrorHandling:
     @patch("coa_control_plane.authorization.handler._check_cache_version")
     @patch("coa_control_plane.authorization.handler._evaluate_cedar", side_effect=Exception("Cedar error"))
     @patch("coa_control_plane.authorization.handler._resolve_roles", return_value=(["ADMIN"], []))
-    @patch("coa_control_plane.authorization.handler.DynamoDBDAO")
+    @patch("coa_control_plane.authorization.handler.build_dao")
     def test_deny_on_cedar_failure(
         self, mock_dao_cls, mock_resolve, mock_cedar, mock_cache_check, env_vars, valid_result, apigw_event
     ):
@@ -1294,7 +1294,7 @@ class TestAuthorizerMetrics:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}.emit_authorizer_error")
     @patch(f"{_H}._resolve_roles", side_effect=Exception("DDB throttle"))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_role_resolution_failure_emits_authorizer_error(
         self, mock_dao_cls, mock_resolve, mock_emit, mock_cache_check, env_vars, valid_result, apigw_event
     ):
@@ -1310,7 +1310,7 @@ class TestAuthorizerMetrics:
     @patch(f"{_H}.emit_authorizer_error")
     @patch(f"{_H}._get_namespace_status", side_effect=RuntimeError("DDB unavailable"))
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_namespace_lookup_failure_emits_authorizer_error(
         self, mock_dao_cls, mock_resolve, mock_status, mock_emit, mock_cache_check, env_vars, valid_result
     ):
@@ -1327,7 +1327,7 @@ class TestAuthorizerMetrics:
     @patch(f"{_H}.emit_authorizer_error")
     @patch(f"{_H}._evaluate_cedar", side_effect=Exception("Cedar error"))
     @patch(f"{_H}._resolve_roles", return_value=(["ADMIN"], []))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_cedar_exception_emits_authorizer_error(
         self, mock_dao_cls, mock_resolve, mock_cedar, mock_emit, mock_cache_check, env_vars, valid_result
     ):
@@ -1344,7 +1344,7 @@ class TestAuthorizerMetrics:
     @patch(f"{_H}.emit_authorization_deny")
     @patch(f"{_H}._evaluate_cedar", return_value=False)
     @patch(f"{_H}._resolve_roles", return_value=([], []))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_cedar_deny_emits_authorization_deny(
         self, mock_dao_cls, mock_resolve, mock_cedar, mock_emit, mock_cache_check, env_vars, valid_result
     ):
@@ -1360,7 +1360,7 @@ class TestAuthorizerMetrics:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}.emit_authorization_deny")
     @patch(f"{_H}._resolve_roles", return_value=([], []))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_unmapped_route_emits_deny_all_reason(
         self, mock_dao_cls, mock_resolve, mock_emit, mock_cache_check, env_vars, valid_result
     ):
@@ -1383,7 +1383,7 @@ class TestAuthorizerMetrics:
     @patch(f"{_H}.emit_authorizer_error")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=(["ADMIN"], []))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_allow_emits_no_deny_or_error_metric(
         self,
         mock_dao_cls,
@@ -1436,7 +1436,7 @@ class TestArchivedMutationGuardWiring:
     @patch(f"{_H}._evaluate_cedar", return_value=False)
     @patch(f"{_H}._get_namespace_status", return_value="ARCHIVED")
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_mutating_route_forwards_archived_context_and_denies(
         self, mock_dao, mock_resolve, mock_status, mock_cedar, mock_cache, env_vars, valid_result
     ):
@@ -1457,7 +1457,7 @@ class TestArchivedMutationGuardWiring:
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._get_namespace_status", return_value="ACTIVE")
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_mutating_route_allows_when_active(
         self, mock_dao, mock_resolve, mock_status, mock_cedar, mock_cache, env_vars, valid_result
     ):
@@ -1476,7 +1476,7 @@ class TestArchivedMutationGuardWiring:
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._get_namespace_status")
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_read_route_skips_status_fetch(
         self, mock_dao, mock_resolve, mock_status, mock_cedar, mock_cache, env_vars, valid_result
     ):
@@ -1498,7 +1498,7 @@ class TestArchivedMutationGuardWiring:
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._get_namespace_status", side_effect=RuntimeError("DDB unavailable"))
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_status_lookup_failure_fails_closed(
         self, mock_dao, mock_resolve, mock_status, mock_cedar, mock_cache, env_vars, valid_result
     ):
@@ -1521,7 +1521,7 @@ class TestArchivedGuardFailClosed:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_missing_namespaces_table_denies_mutation(
         self, mock_dao, mock_resolve, mock_cedar, mock_cache, env_vars, valid_result, monkeypatch
     ):
@@ -1540,7 +1540,7 @@ class TestArchivedGuardFailClosed:
 
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "namespace-owner", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_status_fetched_fresh_each_invocation_not_cached(
         self, mock_dao, mock_resolve, mock_cache, env_vars, valid_result
     ):
@@ -1654,7 +1654,7 @@ class TestMetricSchemaVisibilityContext:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "r", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_flags_reflect_cedar(
         self, mock_dao, mock_resolve, mock_cedar, mock_cache, allowed, expected, env_vars, valid_result
     ):
@@ -1686,7 +1686,7 @@ class TestMetricSchemaVisibilityContext:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "r", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_every_metric_route_carries_both_flags(
         self, mock_dao, mock_resolve, mock_cedar, mock_cache, method, resource, params, env_vars, valid_result
     ):
@@ -1706,7 +1706,7 @@ class TestMetricSchemaVisibilityContext:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "r", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_probe_error_fails_closed(self, mock_dao, mock_resolve, mock_cedar, mock_cache, env_vars, valid_result):
         from coa_control_plane.authorization.handler import handler
 
@@ -1725,7 +1725,7 @@ class TestMetricSchemaVisibilityContext:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "r", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_flags_only_on_metric_reads(self, mock_dao, mock_resolve, mock_cedar, mock_cache, env_vars, valid_result):
         from coa_control_plane.authorization.handler import handler
 
@@ -1756,7 +1756,7 @@ class TestOnePolicyLoadPerInvocation:
         with (
             patch(f"{_H}._check_cache_version"),
             patch(f"{_H}._resolve_roles", return_value=(global_roles or [], resource_roles)),
-            patch(f"{_H}.DynamoDBDAO", return_value=roles_dao),
+            patch(f"{_H}.build_dao", return_value=roles_dao),
             patch(f"{_H}._get_token_authorizer") as mock_auth,
         ):
             mock_auth.return_value.validate.return_value = valid_result
@@ -1820,7 +1820,7 @@ class TestDevModeSchemaContext:
         ],
     )
     @patch(f"{_H}._check_cache_version")
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_roles_table_unset(
         self, mock_dao, mock_cache, method, resource, params, expected, valid_result, monkeypatch
     ):
@@ -1862,7 +1862,7 @@ class TestGrantListingSchemaVisibilityContext:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "r", "resourceUID": _NS}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_namespace_grants_listing(
         self, mock_dao, mock_resolve, mock_cedar, mock_cache, allowed, expected, env_vars, valid_result
     ):
@@ -1886,7 +1886,7 @@ class TestGrantListingSchemaVisibilityContext:
         f"{_H}._resolve_roles",
         return_value=([], [{"role": "steward", "resourceUID": "ns-a"}, {"role": "analyst", "resourceUID": "ns-b"}]),
     )
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_principal_grants_listing_names_source_visible_namespaces(
         self, mock_dao, mock_resolve, mock_cedar, mock_cache, env_vars, valid_result
     ):
@@ -1906,7 +1906,7 @@ class TestGrantListingSchemaVisibilityContext:
     @patch(f"{_H}._check_cache_version")
     @patch(f"{_H}._evaluate_cedar", return_value=True)
     @patch(f"{_H}._resolve_roles", return_value=([], [{"role": "steward", "resourceUID": "ns-a"}]))
-    @patch(f"{_H}.DynamoDBDAO")
+    @patch(f"{_H}.build_dao")
     def test_principal_grants_listing_engine_error_withholds_all(
         self, mock_dao, mock_resolve, mock_cedar, mock_cache, env_vars, valid_result
     ):
@@ -1963,7 +1963,7 @@ class TestOntologyDesignerReadsNeedViewOntology:
         with (
             patch(f"{_H}._check_cache_version"),
             patch(f"{_H}._resolve_roles", return_value=(global_roles or [], resource_roles or [])),
-            patch(f"{_H}.DynamoDBDAO", return_value=_FakeRolesDao()),
+            patch(f"{_H}.build_dao", return_value=_FakeRolesDao()),
             patch(f"{_H}._get_token_authorizer") as mock_auth,
         ):
             mock_auth.return_value.validate.return_value = valid_result

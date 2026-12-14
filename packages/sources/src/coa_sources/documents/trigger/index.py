@@ -38,7 +38,7 @@ from coa_common.constants import (
     RUN_FENCE_CONDITION,
     RUN_FENCE_NAMES,
 )
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao.factory import build_dao
 from coa_common.language_tags import LanguageTagError, canonicalize_language_tag, effective_namespace_language
 from coa_common.logging import setup_logging
 from coa_common.message_bus import get_message_bus
@@ -121,7 +121,7 @@ def _legacy_namespace_language(namespace_id: str, message_id: str) -> str:
     if not _NAMESPACES_TABLE:
         logger.error("namespace_language_unresolvable", reason="NAMESPACES_TABLE not set", message_id=message_id)
         return ""
-    item = DynamoDBDAO(_NAMESPACES_TABLE, region=resolve_region()).get({"PK": f"NS#{namespace_id}", "SK": "METADATA"})
+    item = build_dao(_NAMESPACES_TABLE, region=resolve_region()).get({"PK": f"NS#{namespace_id}", "SK": "METADATA"})
     if not item:
         logger.error("namespace_language_unresolvable", reason="namespace not found", message_id=message_id)
         return ""

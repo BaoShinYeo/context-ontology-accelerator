@@ -66,7 +66,7 @@ def _event(namespace_id: str = VALID_NS_ID, role_id: str | None = None, method: 
 
 
 class TestListNamespaceRoles:
-    @patch("coa_control_plane.roles.namespace_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.namespace_roles_handler.build_dao")
     def test_returns_roles_for_namespace(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -79,7 +79,7 @@ class TestListNamespaceRoles:
         names = {r["name"] for r in body["roles"]}
         assert names == {"owner", "analyst", "data-steward"}
 
-    @patch("coa_control_plane.roles.namespace_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.namespace_roles_handler.build_dao")
     def test_returns_empty_list_for_no_roles(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -100,7 +100,7 @@ class TestListNamespaceRoles:
 
 
 class TestGetNamespaceRole:
-    @patch("coa_control_plane.roles.namespace_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.namespace_roles_handler.build_dao")
     def test_returns_role_detail(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -124,7 +124,7 @@ class TestGetNamespaceRole:
         assert role["scope"] == "NAMESPACE"
         assert role["cedarPolicy"] == "permit(principal, action, resource);"
 
-    @patch("coa_control_plane.roles.namespace_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.namespace_roles_handler.build_dao")
     def test_returns_404_for_missing_role(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao
@@ -143,7 +143,7 @@ class TestGetNamespaceRole:
         resp = handler(_event(role_id="invalid/role!"), None)
         assert resp["statusCode"] == 400
 
-    @patch("coa_control_plane.roles.namespace_roles_handler.DynamoDBDAO")
+    @patch("coa_control_plane.roles.namespace_roles_handler.build_dao")
     def test_dynamodb_error_returns_500(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao_cls.return_value = mock_dao

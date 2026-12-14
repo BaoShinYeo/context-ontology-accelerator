@@ -46,7 +46,7 @@ def test_an_unreadable_grant_is_a_503_counted_on_the_grant_read_failure_metric(c
     orchestrator = MagicMock()
     with (
         patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-        patch.object(role_resolver, "DynamoDBDAO", return_value=_dao({"allowedMetrics": {"revenue"}})),
+        patch.object(role_resolver, "build_dao", return_value=_dao({"allowedMetrics": {"revenue"}})),
         patch.object(main, "_orchestrator", orchestrator),
     ):
         profile, error = asyncio.run(main._authorize_namespace_access(NS, "alice", "alice@x.com", [], {}, "r1"))
@@ -77,7 +77,7 @@ def test_a_throttled_grant_read_is_a_503_counted_on_the_grant_read_failure_metri
     orchestrator = MagicMock()
     with (
         patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-        patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+        patch.object(role_resolver, "build_dao", return_value=dao),
         patch.object(main, "_orchestrator", orchestrator),
     ):
         profile, error = asyncio.run(main._authorize_namespace_access(NS, "alice", "alice@x.com", [], {}, "r1"))
@@ -94,7 +94,7 @@ def test_a_failed_grant_read_without_a_namespace_is_counted_and_raised(capsys) -
     )
     with (
         patch.dict("os.environ", {"RRM_TABLE_NAME": "rrm"}),
-        patch.object(role_resolver, "DynamoDBDAO", return_value=dao),
+        patch.object(role_resolver, "build_dao", return_value=dao),
         pytest.raises(ClientError),
     ):
         asyncio.run(main._resolve_unscoped_profile("alice", [], "", "alice@x.com"))

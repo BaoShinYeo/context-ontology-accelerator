@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 
 
 class TestLoadPoliciesForRoles:
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_returns_empty_string_when_no_roles(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao.get.return_value = None
@@ -25,7 +25,7 @@ class TestLoadPoliciesForRoles:
         assert result == ""
         mock_dao.get.assert_not_called()
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_returns_empty_string_when_no_policies_found(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao.get.return_value = None
@@ -37,7 +37,7 @@ class TestLoadPoliciesForRoles:
         # Checks both GLOBAL and NAMESPACE_TEMPLATE partitions
         assert mock_dao.get.call_count == 2
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_loads_policy_from_global_partition(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao.get.return_value = {"cedarPolicy": "permit(principal, action, resource);"}
@@ -49,7 +49,7 @@ class TestLoadPoliciesForRoles:
         # First match wins — only the GLOBAL partition is queried
         mock_dao.get.assert_called_once_with({"PK": "GLOBAL", "SK": "ROLE#default"})
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_falls_back_to_namespace_template_partition(self, mock_dao_cls):
         mock_dao = MagicMock()
         # GLOBAL miss, NAMESPACE_TEMPLATE hit
@@ -61,7 +61,7 @@ class TestLoadPoliciesForRoles:
         assert result == "permit(principal, action, resource);"
         assert mock_dao.get.call_count == 2
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_concatenates_multiple_role_policies_with_newline(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao.get.side_effect = [
@@ -74,7 +74,7 @@ class TestLoadPoliciesForRoles:
 
         assert result == "policyA\npolicyB"
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_item_without_cedar_policy_attr_is_skipped(self, mock_dao_cls):
         mock_dao = MagicMock()
         # Item exists in both partitions but lacks cedarPolicy attr
@@ -85,7 +85,7 @@ class TestLoadPoliciesForRoles:
 
         assert result == ""
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_constructs_dao_with_table_and_region(self, mock_dao_cls):
         mock_dao = MagicMock()
         mock_dao.get.return_value = None
@@ -97,7 +97,7 @@ class TestLoadPoliciesForRoles:
         assert mock_dao_cls.call_args.args == ("my-roles",)
         assert mock_dao_cls.call_args.kwargs["region"] == "eu-west-1"
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_uses_sync_timeout_profile(self, mock_dao_cls):
         # Both known callers (control-plane authorizer, MCP grant resolver) are
         # on a synchronous request path — the DAO must fail fast, not inherit
@@ -112,7 +112,7 @@ class TestLoadPoliciesForRoles:
         assert config.read_timeout == 8
         assert config.retries["max_attempts"] == 2
 
-    @patch("coa_authorization.policy_loader.DynamoDBDAO")
+    @patch("coa_authorization.policy_loader.build_dao")
     def test_uses_given_dao_without_building_one(self, mock_dao_cls):
         # Callers that read repeatedly (serve's policy cache) pass one DAO built
         # up front, so no boto3 resource is created per call.

@@ -15,7 +15,7 @@ import structlog
 from botocore.exceptions import ClientError
 from coa_common import sanitize_principal_key
 from coa_common.authnz_types import PrincipalType, ResourceType
-from coa_common.dao import DynamoDBDAO, QueryParams
+from coa_common.dao import DatastoreDAO, QueryParams
 from coa_common.language_tags import DEFAULT_LANGUAGE, canonicalize_language_tag
 from coa_common.metadata_store import MetadataStoreClient, MetadataStoreError
 from coa_control_plane_server.models.create_namespace_request_content import CreateNamespaceRequestContent
@@ -38,9 +38,9 @@ class NamespaceService:
     def __init__(
         self,
         *,
-        namespaces_dao: DynamoDBDAO,
-        roles_dao: DynamoDBDAO,
-        mappings_dao: DynamoDBDAO,
+        namespaces_dao: DatastoreDAO,
+        roles_dao: DatastoreDAO,
+        mappings_dao: DatastoreDAO,
         metadata_store: MetadataStoreClient,
         project_profile_id: str = "",
     ) -> None:

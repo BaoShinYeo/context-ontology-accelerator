@@ -277,7 +277,7 @@ class TestCedarEvaluation:
         mock_evaluate.return_value = MagicMock(allowed=True)
         mock_resolve.return_value = _grant()
 
-        with patch("coa_authorization.policy_loader.DynamoDBDAO") as mock_dao_cls:
+        with patch("coa_authorization.policy_loader.build_dao") as mock_dao_cls:
             mock_dao = MagicMock()
             mock_dao.get.return_value = {"cedarPolicy": "permit(principal, action, resource);"}
             mock_dao_cls.return_value = mock_dao
@@ -297,7 +297,7 @@ class TestCedarEvaluation:
         mock_evaluate.return_value = MagicMock(allowed=False)
         mock_resolve.return_value = _grant()
 
-        with patch("coa_authorization.policy_loader.DynamoDBDAO") as mock_dao_cls:
+        with patch("coa_authorization.policy_loader.build_dao") as mock_dao_cls:
             mock_dao = MagicMock()
             mock_dao.get.return_value = {"cedarPolicy": "forbid(principal, action, resource);"}
             mock_dao_cls.return_value = mock_dao
@@ -313,7 +313,7 @@ class TestCedarEvaluation:
         """No Cedar policies found fails closed."""
         mock_resolve.return_value = _grant()
 
-        with patch("coa_authorization.policy_loader.DynamoDBDAO") as mock_dao_cls:
+        with patch("coa_authorization.policy_loader.build_dao") as mock_dao_cls:
             mock_dao = MagicMock()
             mock_dao.get.return_value = None
             mock_dao_cls.return_value = mock_dao
@@ -445,7 +445,7 @@ class TestSchemaVisibilityDecisions:
             raise RuntimeError("cedar schema bug")
 
         mock_evaluate.side_effect = evaluate
-        with patch("coa_authorization.policy_loader.DynamoDBDAO", return_value=self._dao()):
+        with patch("coa_authorization.policy_loader.build_dao", return_value=self._dao()):
             profile = await resolve_grant(_make_caller(namespaces=["sales"]), "sales", cedar_action="query")
         assert profile.schema_visibility == {"viewSource": False, "viewOntology": False}
 
@@ -456,7 +456,7 @@ class TestSchemaVisibilityDecisions:
     async def test_schema_blind_analyst(self, mock_evaluate, mock_resolve):
         mock_resolve.return_value = _grant(role="data-analyst")
         mock_evaluate.side_effect = lambda **kw: MagicMock(allowed=kw["action"] == "query")
-        with patch("coa_authorization.policy_loader.DynamoDBDAO", return_value=self._dao()):
+        with patch("coa_authorization.policy_loader.build_dao", return_value=self._dao()):
             profile = await resolve_grant(_make_caller(namespaces=["sales"]), "sales", cedar_action="query")
         assert profile.schema_visibility == {"viewSource": False, "viewOntology": False}
 

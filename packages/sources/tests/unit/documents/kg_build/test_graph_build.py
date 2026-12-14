@@ -3932,7 +3932,7 @@ class TestScreeningWindows:
         screener = _WholeSentenceScreener()
         reached_extraction = AssertionError("the injected document passed screening and reached extraction")
         with (
-            patch.object(mod, "DynamoDBDAO") as mock_dao,
+            patch.object(mod, "build_dao") as mock_dao,
             patch.object(mod, "_load_staged_documents", return_value=([doc], 0)),
             patch.object(mod, "_setup_graphrag", return_value=("neptune-db://g", "aoss://v")),
             patch.object(mod, "_build_indexing_config"),
@@ -3978,7 +3978,7 @@ class TestPartialScreeningIsRecorded:
             patch("coa_sources.documents.kg_build.kg_metrics.reset_metrics"),
             patch("coa_sources.documents.kg_build.kg_metrics.make_progress_monitor"),
             patch("coa_sources.documents.kg_build.kg_metrics.start_heartbeat"),
-            patch.object(mod, "DynamoDBDAO") as mock_dao,
+            patch.object(mod, "build_dao") as mock_dao,
             patch.object(mod, "_load_staged_documents", return_value=(docs, 0)),
             patch.object(mod, "_setup_graphrag", return_value=("neptune-db://g", "aoss://v")),
             patch.object(mod, "_build_indexing_config"),

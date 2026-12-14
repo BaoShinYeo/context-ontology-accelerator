@@ -10,12 +10,13 @@ import os
 from typing import Any
 
 from coa_common.constants import validate_namespace_id
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.language_tags import effective_namespace_language
 from coa_common.response import api_response
 from coa_control_plane_server.models.namespace_status import NamespaceStatus
 
-_ns_dao: DynamoDBDAO | None = None
+_ns_dao: DatastoreDAO | None = None
 
 # DELETING, DELETED and DELETE_FAILED are handled only by the DELETE endpoint
 # and are never valid PATCH sources or targets here.
@@ -25,10 +26,10 @@ _VALID_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
-def _get_ns_dao() -> DynamoDBDAO:
+def _get_ns_dao() -> DatastoreDAO:
     global _ns_dao
     if _ns_dao is None:
-        _ns_dao = DynamoDBDAO(os.environ["NAMESPACES_TABLE"], region=os.environ["AWS_REGION"])
+        _ns_dao = build_dao(os.environ["NAMESPACES_TABLE"], region=os.environ["AWS_REGION"])
     return _ns_dao
 
 

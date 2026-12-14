@@ -23,7 +23,8 @@ import time
 from collections.abc import Callable
 
 from botocore.exceptions import ClientError
-from coa_common.dao import DynamoDBDAO, QueryParams
+from coa_common.dao import DatastoreDAO, QueryParams
+from coa_common.dao.factory import build_dao
 from coa_common.domain_models import Table
 from coa_control_plane_server.models.source_status import SourceStatus
 
@@ -51,7 +52,7 @@ _LOCK_SK = "XSRC_LOCK"
 _LOCK_TTL_S = 900
 
 
-def _acquire_namespace_lock(dao: DynamoDBDAO, namespace_id: str) -> bool:
+def _acquire_namespace_lock(dao: DatastoreDAO, namespace_id: str) -> bool:
     """Conditionally claim the namespace's cross-source lock; True when acquired.
 
     Succeeds when no lock exists or the existing one is older than _LOCK_TTL_S
@@ -75,7 +76,7 @@ def _acquire_namespace_lock(dao: DynamoDBDAO, namespace_id: str) -> bool:
     return True
 
 
-def _release_namespace_lock(dao: DynamoDBDAO, namespace_id: str) -> None:
+def _release_namespace_lock(dao: DatastoreDAO, namespace_id: str) -> None:
     """Release the lock so the next pass can acquire immediately.
 
     Best-effort: a failure here must not mask the pass's own outcome, but it is
@@ -167,14 +168,14 @@ def run_cross_source_inference(
 
 
 def enriched_datasource_ids(
-    namespace_id: str, *, region: str, sources_table: str, dao: DynamoDBDAO | None = None
+    namespace_id: str, *, region: str, sources_table: str, dao: DatastoreDAO | None = None
 ) -> list[str]:
     """Return the ``DS#{id}`` of every enriched source in the namespace.
 
     Queries the sources table (PK=``NS#{namespace_id}``, SK begins_with ``SRC#``)
     and keeps sources whose status is enriched. ``dao`` is injectable for tests.
     """
-    dao = dao or DynamoDBDAO(sources_table, region=region)
+    dao = dao or build_dao(sources_table, region=region)
     ids: list[str] = []
     start: dict | None = None
     while True:
@@ -205,7 +206,7 @@ def run_for_namespace(
     sources_table: str,
     emitter: EnrichmentMetricEmitter,
     client: BedrockClient | None = None,
-    dao: DynamoDBDAO | None = None,
+    dao: DatastoreDAO | None = None,
     focus_datasource_id: str | None = None,
 ) -> dict:
     """Default wiring: enumerate the namespace's sources, then run detection.
@@ -219,7 +220,7 @@ def run_for_namespace(
 
     Serialised per namespace by the ``_LOCK_SK`` lock; a pass that does not win it skips.
     """
-    lock_dao = dao or DynamoDBDAO(sources_table, region=region)
+    lock_dao = dao or build_dao(sources_table, region=region)
     if not _acquire_namespace_lock(lock_dao, namespace_id):
         logger.info("cross-source inference skipped: another pass holds the namespace lock (ns=%s)", namespace_id)
         return {"sources": 0, "relationships_written": 0, "tables_updated": 0, "skipped": "locked"}

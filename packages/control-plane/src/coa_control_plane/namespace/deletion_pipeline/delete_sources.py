@@ -22,7 +22,8 @@ from typing import Any
 
 import boto3
 import structlog
-from coa_common.dao import DynamoDBDAO, QueryParams
+from coa_common.dao import QueryParams
+from coa_common.dao.factory import build_dao
 
 from coa_control_plane.namespace.cleanup import delete_graphrag_indexes
 
@@ -131,7 +132,7 @@ def _delete_namespace_rows(namespace_id: str) -> None:
     No source delete removes them: the cross-source enrichment lock, and the secret
     bindings, which deliberately outlive their sources.
     """
-    dao = DynamoDBDAO(os.environ["SOURCES_TABLE"], region=os.environ["AWS_REGION"])
+    dao = build_dao(os.environ["SOURCES_TABLE"], region=os.environ["AWS_REGION"])
     dao.delete({"PK": f"NS#{namespace_id}", "SK": _XSRC_LOCK_SK})
     bindings = dao.query_all(
         QueryParams(

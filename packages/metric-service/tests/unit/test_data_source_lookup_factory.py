@@ -58,7 +58,7 @@ class TestBuildDataSourceLookup:
 class TestResolveProjectId:
     """Tests for unprovisioned namespaces versus registry failures."""
 
-    @patch("coa_metrics.data_source_lookup_factory.DynamoDBDAO")
+    @patch("coa_metrics.data_source_lookup_factory.build_dao")
     def test_returns_project_id_when_present(self, mock_dao_cls):
         from coa_metrics.data_source_lookup_factory import _resolve_project_id
 
@@ -69,7 +69,7 @@ class TestResolveProjectId:
         assert _resolve_project_id("ns-1", "ns-tbl", "us-east-1") == "prj-42"
         dao.get.assert_called_once_with({"PK": "NS#ns-1", "SK": "METADATA"})
 
-    @patch("coa_metrics.data_source_lookup_factory.DynamoDBDAO")
+    @patch("coa_metrics.data_source_lookup_factory.build_dao")
     def test_missing_item_returns_none(self, mock_dao_cls):
         from coa_metrics.data_source_lookup_factory import _resolve_project_id
 
@@ -79,7 +79,7 @@ class TestResolveProjectId:
 
         assert _resolve_project_id("ns-1", "ns-tbl", "us-east-1") is None
 
-    @patch("coa_metrics.data_source_lookup_factory.DynamoDBDAO")
+    @patch("coa_metrics.data_source_lookup_factory.build_dao")
     def test_item_without_project_id_returns_none(self, mock_dao_cls):
         from coa_metrics.data_source_lookup_factory import _resolve_project_id
 
@@ -89,7 +89,7 @@ class TestResolveProjectId:
 
         assert _resolve_project_id("ns-1", "ns-tbl", "us-east-1") is None
 
-    @patch("coa_metrics.data_source_lookup_factory.DynamoDBDAO")
+    @patch("coa_metrics.data_source_lookup_factory.build_dao")
     def test_client_error_propagates(self, mock_dao_cls):
         from coa_metrics.data_source_lookup_factory import _resolve_project_id
 
@@ -102,7 +102,7 @@ class TestResolveProjectId:
         with pytest.raises(ClientError):
             _resolve_project_id("ns-1", "ns-tbl", "us-east-1")
 
-    @patch("coa_metrics.data_source_lookup_factory.DynamoDBDAO")
+    @patch("coa_metrics.data_source_lookup_factory.build_dao")
     def test_unexpected_exception_propagates(self, mock_dao_cls):
         from coa_metrics.data_source_lookup_factory import _resolve_project_id
 

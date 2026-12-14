@@ -17,7 +17,8 @@ import structlog
 
 from coa_common.aws_config import sync_boto_config
 from coa_common.config import resolve_region
-from coa_common.dao import DynamoDBDAO
+from coa_common.dao import DatastoreDAO
+from coa_common.dao.factory import build_dao
 from coa_common.data_restrictions import namespace_restrictions, read_principal_grants
 from coa_common.principal_keys import authorizer_groups, build_principal_keys
 
@@ -109,6 +110,6 @@ def principal_keys(authorizer: Mapping[str, Any]) -> list[str]:
 
 
 @lru_cache(maxsize=4)
-def _dao(table: str) -> DynamoDBDAO:
+def _dao(table: str) -> DatastoreDAO:
     # The grant read is on the synchronous request path: the fail-fast profile, as serve's role resolver uses.
-    return DynamoDBDAO(table, region=resolve_region(), config=sync_boto_config())
+    return build_dao(table, region=resolve_region(), config=sync_boto_config())

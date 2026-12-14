@@ -81,7 +81,7 @@ def _monitor_with_mock_dao(km):
     with (
         _stub_toolkit_progress_monitor(),
         patch.object(km, "METRICS_ENABLED", True),
-        patch("coa_common.dao.DynamoDBDAO", return_value=mock_dao),
+        patch("coa_common.dao.factory.build_dao", return_value=mock_dao),
     ):
         monitor = km.make_progress_monitor(table="tbl", region="us-west-2", namespace_id="ns1", doc_source_id="ds1")
     return monitor, mock_dao
@@ -156,7 +156,7 @@ class TestResetMetrics:
         mock_dao = MagicMock()
         with (
             patch.object(km, "METRICS_ENABLED", True),
-            patch("coa_common.dao.DynamoDBDAO", return_value=mock_dao),
+            patch("coa_common.dao.factory.build_dao", return_value=mock_dao),
         ):
             km.reset_metrics(table="tbl", region="us-west-2", namespace_id="ns1", doc_source_id="ds1")
         mock_dao.delete.assert_called_once_with({"PK": "METRICS#ns1", "SK": "KGBUILD#ds1"})
@@ -165,7 +165,7 @@ class TestResetMetrics:
         mock_dao = MagicMock()
         with (
             patch.object(km, "METRICS_ENABLED", False),
-            patch("coa_common.dao.DynamoDBDAO", return_value=mock_dao),
+            patch("coa_common.dao.factory.build_dao", return_value=mock_dao),
         ):
             km.reset_metrics(table="t", region="r", namespace_id="n", doc_source_id="d")
         mock_dao.delete.assert_not_called()
@@ -176,7 +176,7 @@ class TestResetMetrics:
         mock_dao.delete.side_effect = RuntimeError("DDB down")
         with (
             patch.object(km, "METRICS_ENABLED", True),
-            patch("coa_common.dao.DynamoDBDAO", return_value=mock_dao),
+            patch("coa_common.dao.factory.build_dao", return_value=mock_dao),
         ):
             # Must not raise.
             km.reset_metrics(table="t", region="r", namespace_id="n", doc_source_id="d")
