@@ -16,6 +16,17 @@ dependencies = [
     "structlog>=24.0",
 ]
 
+[project.optional-dependencies]
+# The image recipe installs `--extra onprem` for every service; this pulls in the
+# self-hosted backends of the handlers the worker and consumers call.
+onprem = [
+    "coa-common[onprem]",
+    "coa-sources[onprem]",
+    "coa-control-plane[onprem]",
+    "coa-metrics[onprem]",
+    "pyyaml>=6.0",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

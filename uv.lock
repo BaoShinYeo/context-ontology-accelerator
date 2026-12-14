@@ -913,6 +913,7 @@ dependencies = [
 [package.optional-dependencies]
 onprem = [
     { name = "coa-common", extra = ["onprem"] },
+    { name = "coa-serve", extra = ["onprem"] },
 ]
 
 [package.metadata]
@@ -922,6 +923,7 @@ requires-dist = [
     { name = "coa-common", editable = "libs/common" },
     { name = "coa-common", extras = ["onprem"], marker = "extra == 'onprem'", editable = "libs/common" },
     { name = "coa-serve", editable = "packages/context-manager" },
+    { name = "coa-serve", extras = ["onprem"], marker = "extra == 'onprem'", editable = "packages/context-manager" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "httpx-sse", specifier = ">=0.4" },
     { name = "mcp", specifier = ">=1.30.0,<2" },
@@ -1003,6 +1005,7 @@ dependencies = [
 [package.optional-dependencies]
 onprem = [
     { name = "coa-common", extra = ["onprem"] },
+    { name = "coa-serve", extra = ["onprem"] },
 ]
 
 [package.metadata]
@@ -1013,6 +1016,7 @@ requires-dist = [
     { name = "coa-common", extras = ["onprem"], marker = "extra == 'onprem'", editable = "libs/common" },
     { name = "coa-control-plane-server", editable = "smithy-generated/control-plane-python-server" },
     { name = "coa-serve", editable = "packages/context-manager" },
+    { name = "coa-serve", extras = ["onprem"], marker = "extra == 'onprem'", editable = "packages/context-manager" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", specifier = ">=4.26" },
     { name = "opensearch-py", specifier = ">=2.4" },
@@ -1065,6 +1069,7 @@ demo = [
     { name = "rich" },
 ]
 onprem = [
+    { name = "coa-common", extra = ["onprem"] },
     { name = "neo4j" },
 ]
 
@@ -1081,6 +1086,7 @@ requires-dist = [
     { name = "botocore", specifier = ">=1.35" },
     { name = "certifi", specifier = ">=2026.10.19" },
     { name = "coa-common", editable = "libs/common" },
+    { name = "coa-common", extras = ["onprem"], marker = "extra == 'onprem'", editable = "libs/common" },
     { name = "coa-control-plane-server", editable = "smithy-generated/control-plane-python-server" },
     { name = "defusedxml", specifier = ">=0.7" },
     { name = "fastapi", specifier = ">=0.115" },
@@ -1326,16 +1332,31 @@ dependencies = [
     { name = "temporalio" },
 ]
 
+[package.optional-dependencies]
+onprem = [
+    { name = "coa-common", extra = ["onprem"] },
+    { name = "coa-control-plane", extra = ["onprem"] },
+    { name = "coa-metrics", extra = ["onprem"] },
+    { name = "coa-sources", extra = ["onprem"] },
+    { name = "pyyaml" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "coa-common", editable = "libs/common" },
+    { name = "coa-common", extras = ["onprem"], marker = "extra == 'onprem'", editable = "libs/common" },
     { name = "coa-control-plane", editable = "packages/control-plane" },
+    { name = "coa-control-plane", extras = ["onprem"], marker = "extra == 'onprem'", editable = "packages/control-plane" },
     { name = "coa-metrics", editable = "packages/metric-service" },
+    { name = "coa-metrics", extras = ["onprem"], marker = "extra == 'onprem'", editable = "packages/metric-service" },
     { name = "coa-sources", editable = "packages/sources" },
+    { name = "coa-sources", extras = ["onprem"], marker = "extra == 'onprem'", editable = "packages/sources" },
     { name = "kubernetes", specifier = ">=31.0.0" },
+    { name = "pyyaml", marker = "extra == 'onprem'", specifier = ">=6.0" },
     { name = "structlog", specifier = ">=24.0" },
     { name = "temporalio", specifier = ">=1.9.0" },
 ]
+provides-extras = ["onprem"]
 
 [[package]]
 name = "colorama"
