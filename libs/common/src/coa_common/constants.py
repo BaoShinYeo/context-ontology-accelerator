@@ -16,6 +16,8 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from urllib.parse import unquote
 
+from coa_common.platform import is_onprem
+
 # ---------------------------------------------------------------------------
 # Brand tokens — parameterized via environment variables so different
 # deployments (CI/dev = "scl", greenfield = "coa", customer = custom) get
@@ -466,8 +468,15 @@ EXTRACTION_DEFAULTS: dict[str, object] = {
 #
 # Changing the model is also a DATA MIGRATION: all existing indexes were written
 # with the prior model and must be re-embedded/re-ingested, else retrieval breaks.
-DEFAULT_EMBED_MODEL_ID: str = "us.cohere.embed-v4:0"
-DEFAULT_EMBED_DIMENSIONS: int = 1024
+#
+# On COA_PLATFORM=onprem both come from the gateway's COA_EMBED_MODEL alias and
+# COA_EMBED_DIMENSIONS instead (read once, at import).
+DEFAULT_EMBED_MODEL_ID: str = (
+    (os.environ.get("COA_EMBED_MODEL", "").strip() or "embed") if is_onprem() else "us.cohere.embed-v4:0"
+)
+DEFAULT_EMBED_DIMENSIONS: int = (
+    int(os.environ.get("COA_EMBED_DIMENSIONS", "").strip() or "1024") if is_onprem() else 1024
+)
 
 
 # ---------------------------------------------------------------------------
