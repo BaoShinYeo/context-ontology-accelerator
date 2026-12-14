@@ -30,7 +30,7 @@ class FusekiGraphStore(NeptuneDBGraphStore):
             client: The endpoint client; defaults to the one ``COA_SPARQL_*`` configures.
         """
         super().__init__(namespace=namespace)
-        self._client = client or default_client()
+        self._client = client or sparql_endpoint.default_client()
 
     def _query(self, query: str) -> dict:
         return self._client.query(query)
