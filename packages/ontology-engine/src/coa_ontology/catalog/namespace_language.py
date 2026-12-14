@@ -24,6 +24,7 @@ import threading
 
 import boto3
 from coa_common import resolve_namespace_id, resolve_region
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.label_language import LabelPreference
 from coa_common.language_tags import LanguageTagError, canonicalize_language_tag, effective_namespace_language
 from fastapi import HTTPException
@@ -42,7 +43,7 @@ def _namespaces_table():
     if not table_name:
         return None
     region = os.environ.get("DYNAMODB_REGION") or resolve_region()
-    return boto3.resource("dynamodb", region_name=region).Table(table_name)
+    return (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=region)).Table(table_name)
 
 
 def namespace_language(namespace: str) -> str | None:

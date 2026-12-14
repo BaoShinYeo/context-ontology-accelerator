@@ -36,6 +36,7 @@ from typing import Any
 
 import structlog
 from coa_common import resolve_region
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.metadata_store.noop import onprem_metadata_store
 
 logger = structlog.get_logger(__name__)
@@ -447,7 +448,7 @@ class TableColumnCatalog:
         import boto3
 
         item = (
-            boto3.resource("dynamodb", region_name=self._region)
+            (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=self._region))
             .Table(self._namespaces_table)
             .get_item(Key={"PK": f"NS#{namespace}", "SK": "METADATA"}, ConsistentRead=True)
             .get("Item")

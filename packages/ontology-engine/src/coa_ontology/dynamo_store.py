@@ -35,6 +35,7 @@ from urllib.parse import quote
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from coa_common.constants import RESOURCE_PREFIX
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.s3 import regional_s3_client
 from coa_control_plane_server.models.proposal_status import ProposalStatus
 
@@ -232,7 +233,7 @@ def write_and_presign_ontology_download(
 def _get_table():
     global _table
     if _table is None:
-        _table = boto3.resource("dynamodb", region_name=REGION).Table(TABLE_NAME)
+        _table = (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=REGION)).Table(TABLE_NAME)
     return _table
 
 

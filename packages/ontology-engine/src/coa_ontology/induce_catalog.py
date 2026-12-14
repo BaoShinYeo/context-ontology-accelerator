@@ -26,6 +26,7 @@ from coa_common.bedrock_metrics import (
     emit_induction_job_metrics,
 )
 from coa_common.constants import DATABASE_SUB_TYPES, GRAPH_BACKED_SUB_TYPES, validate_ontology_uri_prefix
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.language_tags import DEFAULT_LANGUAGE
 from coa_control_plane_server.models.induction_job_status import InductionJobStatus
 from coa_control_plane_server.models.source_status import SourceStatus
@@ -308,7 +309,7 @@ def _resolve_datazone_project_id(namespace_id: str, namespaces_table: str, regio
     import boto3
     from coa_common import resolve_namespace_id
 
-    table = boto3.resource("dynamodb", region_name=region).Table(namespaces_table)
+    table = (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=region)).Table(namespaces_table)
     try:
         namespace_id = resolve_namespace_id(namespace_id, table)
     except ValueError as e:
@@ -461,7 +462,7 @@ def deleted_datasources(datasource_ids: Iterable[str], *, namespace: str) -> lis
     except (ValueError, ClientError, BotoCoreError):
         _log.warning("deleted_datasources: namespace %s could not be resolved; none reported", namespace, exc_info=True)
         return []
-    table = boto3.resource("dynamodb", region_name=region).Table(sources_table)
+    table = (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=region)).Table(sources_table)
     deleted: list[str] = []
     for ds_id in ids:
         try:
@@ -1779,7 +1780,7 @@ def list_datasources(request: Request, namespace: str):
     if not table_name:
         return []
     region = config.get("smus_region") or os.environ.get("AWS_REGION", "us-east-1")
-    table = boto3.resource("dynamodb", region_name=region).Table(table_name)
+    table = (onprem_dynamodb_resource() or boto3.resource("dynamodb", region_name=region)).Table(table_name)
     # Filter to the caller's namespace — never return another tenant's rows.
     resp = table.scan(
         ProjectionExpression="PK,SK,#n,#s,sourceType,sourceSubType,tablesDiscovered,tablesApproved,namespaceId",
@@ -1884,7 +1885,10 @@ def list_induced_datasources(
     # Resolve source names from the sources table
     sources_table = os.environ.get("SOURCES_TABLE", "")
     if sources_table and page:
-        table = boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1")).Table(sources_table)
+        table = (
+            onprem_dynamodb_resource()
+            or boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1"))
+        ).Table(sources_table)
         for entry in page:
             ds_id = entry["datasourceId"]
             try:

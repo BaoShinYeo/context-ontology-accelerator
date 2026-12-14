@@ -324,6 +324,20 @@ class PostgresDAO(DatastoreDAO):
 
     def query(self, params: QueryParams) -> PaginatedResult:
         """Run a key-conditioned query against the table or a secondary index."""
+        return self.query_filtered(params)
+
+    def query_filtered(
+        self,
+        params: QueryParams,
+        *,
+        filter_expression: str | None = None,
+        filter_names: Mapping[str, str] | None = None,
+        filter_values: Mapping[str, Any] | None = None,
+    ) -> PaginatedResult:
+        """:meth:`query` with a DynamoDB ``FilterExpression`` applied in SQL.
+
+        Unlike DynamoDB, ``limit`` counts matching items rather than items read.
+        """
         schema = self._schema
         index = None
         if params.index_name:
@@ -351,6 +365,17 @@ class PostgresDAO(DatastoreDAO):
                 key_columns=key_columns,
             ),
         )
+        if filter_expression:
+            where.append(
+                translate_condition(
+                    filter_expression,
+                    params=sql_params,
+                    names={**(params.expression_names or {}), **(filter_names or {})},
+                    values={**params.expression_values, **(filter_values or {})},
+                    doc="t.item",
+                    key_columns=self._main_key_columns(),
+                )
+            )
         return self._select_page(
             sql_params,
             where,
@@ -370,6 +395,7 @@ class PostgresDAO(DatastoreDAO):
         expression_values: dict[str, Any] | None = None,
         limit: int | None = None,
         exclusive_start_key: dict[str, Any] | None = None,
+        expression_names: dict[str, str] | None = None,
     ) -> PaginatedResult:
         """Scan the table in key order, optionally filtered and paginated.
 
@@ -382,6 +408,7 @@ class PostgresDAO(DatastoreDAO):
                 translate_condition(
                     filter_expression,
                     params=sql_params,
+                    names=expression_names,
                     values=expression_values,
                     doc="t.item",
                     key_columns=self._main_key_columns(),

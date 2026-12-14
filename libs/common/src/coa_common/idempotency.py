@@ -73,6 +73,7 @@ from structlog.typing import FilteringBoundLogger
 
 from coa_common.aws_config import sync_boto_config
 from coa_common.config import resolve_region
+from coa_common.dao.table_shim import onprem_dynamodb_resource
 from coa_common.response import UNKNOWN_CALLER, cors_headers, get_caller_identity
 
 logger = structlog.get_logger(__name__)
@@ -154,7 +155,9 @@ class IdempotencyStore:
         """Bind to ``table_name``; ``table`` injects a boto3 Table resource (tests)."""
         self.table_name = table_name
         if table is None:
-            resource = boto3.resource("dynamodb", region_name=resolve_region(), config=sync_boto_config())
+            resource = onprem_dynamodb_resource() or boto3.resource(
+                "dynamodb", region_name=resolve_region(), config=sync_boto_config()
+            )
             table = resource.Table(table_name)
         self._table = table
 
