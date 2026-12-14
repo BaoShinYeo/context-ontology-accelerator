@@ -21,7 +21,7 @@ dependencies = [
 # self-hosted backends of the handlers the worker and consumers call.
 onprem = [
     "coa-common[onprem]",
-    "coa-sources[onprem]",
+    "coa-sources[onprem,onprem-drivers]",
     "coa-control-plane[onprem]",
     "coa-metrics[onprem]",
     "pyyaml>=6.0",

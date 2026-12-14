@@ -60,3 +60,32 @@ def test_vector_factory_passes_env_credentials(env, monkeypatch):
         graphrag.VectorStoreFactory.for_vector_store(uri, index_names=["chunk"])
     assert seen["info"] == "postgresql://pg:5432/coa?sslmode=disable"
     assert (seen["username"], seen["password"]) == ("coa", "vector-secret")
+
+
+def test_pgvector_dsn_carries_quoted_env_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    from coa_common import onprem_lexical
+
+    monkeypatch.setenv("COA_PGVECTOR_URI", "postgresql://db.svc:5432/coa?sslmode=disable")
+    monkeypatch.setenv("COA_PGVECTOR_USERNAME", "coa")
+    monkeypatch.setenv("COA_PGVECTOR_PASSWORD", "p@ss/word")
+    assert onprem_lexical.pgvector_dsn() == "postgresql://coa:p%40ss%2Fword@db.svc:5432/coa?sslmode=disable"
+
+
+def test_gateway_llama_index_llm_completes_through_the_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pickle
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from coa_common import llm_gateway
+
+    monkeypatch.setenv("COA_LLM_BASE_URL", "http://gw/v1")
+    monkeypatch.setenv("COA_LLM_MODEL", "coa-chat")
+    llm = llm_gateway.gateway_llama_index_llm(max_tokens=64)
+    pickle.loads(pickle.dumps(llm))
+    client = MagicMock()
+    client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="extracted"))]
+    )
+    monkeypatch.setattr(llm_gateway, "openai_client", lambda settings, timeout_s=None: client)
+    assert llm.complete("prompt").text == "extracted"
+    assert client.chat.completions.create.call_args.kwargs["model"] == "coa-chat"

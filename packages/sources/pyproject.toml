@@ -29,8 +29,17 @@ onprem = [
 # The sources API image (coa_sources.http_app runs the control-plane authorizer
 # in-process). Not in `onprem`, which the batch-task images install with pip.
 onprem-api = [
-    "coa-sources[onprem]",
+    "coa-sources[onprem,onprem-drivers]",
     "coa-control-plane[onprem]",
+]
+# Database drivers for discovery outside the Lambda bundle (requirements.txt there);
+# Snowflake is left out to keep the images small.
+onprem-drivers = [
+    "pg8000>=1.31.5",
+    "scramp<1.5",
+    "pymysql>=1.2.3",
+    "oracledb>=2.5.1",
+    "python-tds>=1.17.1",
 ]
 
 # deptry (ci/deptry.yml). Imported inside the code for one image or Lambda bundle, and installed

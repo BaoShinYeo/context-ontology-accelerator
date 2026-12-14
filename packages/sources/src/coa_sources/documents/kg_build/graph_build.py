@@ -1527,7 +1527,13 @@ def _setup_graphrag(tenant_id: str):
         model_id=BEDROCK_EMBED_MODEL_ID, dimensions=BEDROCK_EMBED_DIMENSIONS, region=AWS_REGION
     )
     GraphRAGConfig.embed_dimensions = BEDROCK_EMBED_DIMENSIONS
-    if BEDROCK_MODEL_ARN:
+    if is_onprem():
+        from coa_common.llm_gateway import gateway_llama_index_llm
+
+        GraphRAGConfig.extraction_llm = gateway_llama_index_llm(
+            max_tokens=EXTRACTION_MAX_TOKENS, timeout_s=EXTRACTION_TIMEOUT_SECONDS
+        )
+    elif BEDROCK_MODEL_ARN:
         # Pass the extraction LLM as an INSTANCE: to_llm() reads only
         # model/temperature/max_tokens/region_name/profile_name from the JSON form
         # and drops the timeout, leaving BedrockConverse's 60s default.
@@ -1858,6 +1864,31 @@ def _stage_failure_message(code: str) -> str:
     return f"{code}: {_STAGE_FAILURE_TEXT.get(code, 'processing failed')}; see the service logs for details."
 
 
+def _check_pgvector_health(ddb: DatastoreDAO, ddb_key: dict) -> bool:
+    """On-prem vector store check: the pgvector database answers and has the extension."""
+    try:
+        import psycopg2
+
+        conn = psycopg2.connect(onprem_lexical.pgvector_dsn())
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+                if cursor.fetchone() is None:
+                    raise RuntimeError("the pgvector extension is not installed in the vector database")
+        finally:
+            conn.close()
+        logger.info("Vector store health check passed")
+        return True
+    except Exception:
+        logger.error("Vector store health check failed", error=traceback.format_exc())
+        _update_source_for_run(
+            ddb,
+            ddb_key,
+            {"status": SourceStatus.SCAN_FAILED, "errorMessage": _stage_failure_message("SCAN_FAILED_VECTOR_STORE")},
+        )
+        return False
+
+
 def _check_backend_health(
     graph_store_uri: str,
     vector_store_uri: str,
@@ -1887,7 +1918,9 @@ def _check_backend_health(
         )
         return False
 
-    # --- Vector store (AOSS) health check ---
+    # --- Vector store (AOSS; pgvector on onprem) health check ---
+    if is_onprem():
+        return _check_pgvector_health(ddb, ddb_key)
     try:
         from graphrag_toolkit.lexical_graph.storage.vector.opensearch_vector_indexes import (
             create_os_client,

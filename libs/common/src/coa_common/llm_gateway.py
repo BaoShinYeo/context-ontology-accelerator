@@ -498,3 +498,73 @@ def bedrock_runtime_client(**client_kwargs: Any) -> Any:
     config = client_kwargs.get("config")
     timeout = getattr(config, "read_timeout", None)
     return ConverseShim(timeout_s=float(timeout) if timeout else None, max_retries=_retries_from_config(config))
+
+
+# Cached at module scope so instances pickle by qualified name across processes
+# (graphrag hands the extraction LLM to a ProcessPoolExecutor).
+_LLAMA_LLM_CLS: Any = None
+
+
+def gateway_llama_index_llm(*, max_tokens: int = 4096, temperature: float = 0.0, timeout_s: float | None = None) -> Any:
+    """A LlamaIndex LLM backed by the gateway's chat completions (the default ``COA_LLM_MODEL``).
+
+    The on-prem stand-in for the ``BedrockConverse`` graphrag uses for extraction.
+    The OpenAI client is rebuilt lazily from plain fields, so instances pickle.
+    """
+    return _gateway_llama_index_cls()(max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s)
+
+
+def _gateway_llama_index_cls() -> Any:
+    global _LLAMA_LLM_CLS
+    if _LLAMA_LLM_CLS is not None:
+        return _LLAMA_LLM_CLS
+
+    from llama_index.core.llms import CompletionResponse, CustomLLM, LLMMetadata
+    from llama_index.core.llms.callbacks import llm_completion_callback
+    from pydantic import PrivateAttr
+
+    class GatewayLlamaIndexLLM(CustomLLM):
+        """Picklable LlamaIndex ``CustomLLM`` over the OpenAI-compatible gateway."""
+
+        max_tokens: int = 4096
+        temperature: float = 0.0
+        timeout_s: float | None = None
+        _client: Any = PrivateAttr(default=None)
+        _model: str = PrivateAttr(default="")
+
+        def _openai(self) -> Any:
+            if self._client is None:
+                settings = GatewaySettings.from_env()
+                self._model = settings.model
+                self._client = openai_client(settings, timeout_s=self.timeout_s)
+            return self._client
+
+        @property
+        def metadata(self) -> LLMMetadata:
+            return LLMMetadata(num_output=self.max_tokens, model_name=self._model or "gateway", is_chat_model=False)
+
+        @llm_completion_callback()
+        def complete(self, prompt: str, formatted: bool = False, **kwargs: Any) -> CompletionResponse:
+            client = self._openai()
+            response = client.chat.completions.create(
+                model=self._model,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=self.max_tokens,
+                temperature=self.temperature,
+            )
+            return CompletionResponse(text=response.choices[0].message.content or "", raw=response)
+
+        @llm_completion_callback()
+        def stream_complete(self, prompt: str, formatted: bool = False, **kwargs: Any) -> Any:
+            response = self.complete(prompt, formatted=formatted, **kwargs)
+
+            def gen() -> Any:
+                yield response
+
+            return gen()
+
+    GatewayLlamaIndexLLM.__module__ = __name__
+    GatewayLlamaIndexLLM.__qualname__ = "GatewayLlamaIndexLLM"
+    globals()["GatewayLlamaIndexLLM"] = GatewayLlamaIndexLLM
+    _LLAMA_LLM_CLS = GatewayLlamaIndexLLM
+    return GatewayLlamaIndexLLM

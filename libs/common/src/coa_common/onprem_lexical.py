@@ -69,6 +69,22 @@ def vector_store_uri() -> str:
     return PREFIX + uri
 
 
+def pgvector_dsn() -> str:
+    """A libpq DSN for the pgvector database: ``COA_PGVECTOR_URI`` with the env credentials in it.
+
+    Raises:
+        ValueError: If ``COA_PGVECTOR_URI`` is unset.
+    """
+    from urllib.parse import quote, urlsplit, urlunsplit
+
+    parts = urlsplit(_required(PGVECTOR_URI_ENV))
+    creds = _credentials(PGVECTOR_USERNAME_ENV, PGVECTOR_PASSWORD_ENV)
+    if not creds:
+        return urlunsplit(parts)
+    userinfo = f"{quote(creds['username'], safe='')}:{quote(creds['password'], safe='')}"
+    return urlunsplit(parts._replace(netloc=f"{userinfo}@{parts.hostname}" + (f":{parts.port}" if parts.port else "")))
+
+
 @cache
 def register_graphrag_factories() -> None:
     """Register the ``onprem+`` graph and vector factories with graphrag (once per process)."""
