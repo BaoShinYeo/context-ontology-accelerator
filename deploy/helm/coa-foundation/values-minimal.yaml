@@ -1,0 +1,354 @@
+# coa-foundation: low-compute profile for one node with about 4 vCPU / 16 GB.
+# Layer on top of values.yaml:
+#
+#   helm upgrade --install coa-foundation deploy/helm/coa-foundation -n coa \
+#     -f deploy/helm/coa-foundation/values.yaml -f deploy/helm/coa-foundation/values-minimal.yaml
+#
+# Single replicas, small requests, small volumes, no HA and no observability
+# stack. Models run on CPU in Ollama (a 1.5B chat model and nomic-embed-text).
+# Pair with deploy/helm/coa/values-minimal.yaml. Dev credentials only.
+
+# =============================================================================
+# PostgreSQL: one instance; the `coa` role owns the application database,
+# which has the pgvector extension (graph-stores' vector store).
+# =============================================================================
+cnpg:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+postgres:
+  instances: 1
+  storage:
+    size: 4Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 768Mi}
+  parameters:
+    max_connections: "150"
+    shared_buffers: 96MB
+    work_mem: 4MB
+  roles:
+    temporal:
+      databases: [temporal, temporal_visibility]
+    keycloak:
+      databases: [keycloak]
+    openmetadata:
+      enabled: false
+    litellm:
+      databases: [litellm]
+    coa:
+      databases: [coa]
+      extensions: [vector]
+
+age:
+  enabled: false
+
+# =============================================================================
+# Object storage
+# =============================================================================
+objectStore:
+  buckets: [coa-data, coa-artifacts]
+
+seaweedfs:
+  allInOne:
+    s3:
+      createBuckets:
+        - name: coa-data
+        - name: coa-artifacts
+    data:
+      size: 4Gi
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
+
+# =============================================================================
+# OpenBao in dev mode: in-memory, auto-unsealed, root token "root".
+# Secrets do not survive a pod restart; the app bootstrap Job recreates the mount.
+# =============================================================================
+openbao:
+  server:
+    dev:
+      enabled: true
+      devRootToken: root
+    standalone:
+      enabled: false
+    dataStorage:
+      enabled: false
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits: {memory: 192Mi}
+  ui:
+    enabled: false
+
+# =============================================================================
+# Keycloak: imports the app chart's realm ConfigMap (coa-keycloak-realm) on
+# start. The volume is optional, so Keycloak starts before the app chart
+# exists; restart it once after the app install to import the realm.
+# --hostname pins the token issuer to the public URL whichever host a client
+# used, so in-cluster logins validate against COA_OIDC_ISSUER.
+# =============================================================================
+keycloak:
+  args:
+    - start
+    - --http-enabled=true
+    - --hostname=http://keycloak.coa.localhost:8080
+    - --hostname-backchannel-dynamic=true
+    - --import-realm
+    - --cache=local
+  extraEnv: |
+    - name: JAVA_OPTS_APPEND
+      value: "-Xms256m -Xmx512m"
+  extraVolumes: |
+    - name: realm
+      configMap:
+        name: coa-keycloak-realm
+        optional: true
+  extraVolumeMounts: |
+    - name: realm
+      mountPath: /opt/keycloak/data/import
+      readOnly: true
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+# =============================================================================
+# OpenSearch: one node, security plugin off.
+# =============================================================================
+opensearch:
+  # Falsy = no PodDisruptionBudget.
+  maxUnavailable: 0
+  opensearchJavaOpts: "-Xms384m -Xmx384m"
+  resources:
+    requests: {cpu: 100m, memory: 768Mi}
+    limits: {memory: 1Gi}
+  persistence:
+    size: 4Gi
+
+opensearch-dashboards:
+  enabled: false
+
+# =============================================================================
+# Graph stores
+# =============================================================================
+fuseki:
+  javaToolOptions: "-Xmx384m"
+  # Dataset `coa` (the app's COA_SPARQL_* URLs). unionDefaultGraph matches
+  # Neptune's default-graph reads; the context timeout stands in for the
+  # Neptune queryTimeout hints the client strips.
+  assembler: |
+    @prefix :       <#> .
+    @prefix fuseki: <http://jena.apache.org/fuseki#> .
+    @prefix tdb2:   <http://jena.apache.org/2016/tdb#> .
+    @prefix ja:     <http://jena.hpl.hp.com/2005/11/Assembler#> .
+
+    :service a fuseki:Service ;
+      fuseki:name "coa" ;
+      fuseki:endpoint [ fuseki:operation fuseki:query ; fuseki:name "query" ] ;
+      fuseki:endpoint [ fuseki:operation fuseki:query ; fuseki:name "sparql" ] ;
+      fuseki:endpoint [ fuseki:operation fuseki:update ; fuseki:name "update" ] ;
+      fuseki:endpoint [ fuseki:operation fuseki:gsp-rw ; fuseki:name "data" ] ;
+      ja:context [ ja:cxtName "arq:queryTimeout" ; ja:cxtValue "60000" ] ;
+      fuseki:dataset :dataset .
+
+    :dataset a tdb2:DatasetTDB2 ;
+      tdb2:location "/fuseki-base/databases/coa" ;
+      tdb2:unionDefaultGraph true .
+  persistence:
+    size: 2Gi
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 768Mi}
+
+neo4j:
+  neo4j:
+    # The neo4j chart refuses less than 500m / 2Gi.
+    resources:
+      cpu: "500m"
+      memory: 2Gi
+  volumes:
+    data:
+      mode: defaultStorageClass
+      defaultStorageClass:
+        requests:
+          storage: 2Gi
+  config:
+    server.memory.heap.initial_size: 256m
+    server.memory.heap.max_size: 384m
+    server.memory.pagecache.size: 128m
+
+# =============================================================================
+# Temporal: few history shards (fixed at first install), no web UI.
+# =============================================================================
+temporal:
+  server:
+    replicaCount: 1
+    config:
+      persistence:
+        numHistoryShards: 4
+        datastores:
+          default:
+            sql:
+              maxConns: 10
+              maxIdleConns: 5
+          visibility:
+            sql:
+              maxConns: 5
+              maxIdleConns: 2
+      namespaces:
+        namespace:
+          - name: default
+            retention: 1d
+          - name: coa
+            retention: 1d
+    resources:
+      requests: {cpu: 25m, memory: 128Mi}
+      limits: {memory: 384Mi}
+  web:
+    enabled: false
+
+# =============================================================================
+# RabbitMQ
+# =============================================================================
+rabbitmq-cluster-operator:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 192Mi}
+
+rabbitmq:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {cpu: "1", memory: 768Mi}
+  persistence:
+    storage: 2Gi
+  additionalPlugins: [rabbitmq_management]
+
+# =============================================================================
+# Models: Ollama on CPU behind LiteLLM. The app's coa-chat / coa-fast /
+# coa-embed aliases map to the small models; COA_EMBED_DIMENSIONS must match
+# the embedding model (768 for nomic-embed-text).
+# =============================================================================
+ollama:
+  enabled: true
+  ollama:
+    gpu:
+      enabled: false
+    models:
+      pull: [qwen2.5:1.5b, nomic-embed-text]
+  persistentVolume:
+    enabled: true
+    size: 6Gi
+  extraEnv:
+    - name: OLLAMA_KEEP_ALIVE
+      value: "30m"
+    - name: OLLAMA_NUM_PARALLEL
+      value: "1"
+    - name: OLLAMA_MAX_LOADED_MODELS
+      value: "2"
+  resources:
+    requests: {cpu: 500m, memory: 1536Mi}
+    limits: {memory: 4Gi}
+
+litellm:
+  # Dev only: a fixed key so the app chart's COA_LLM_API_KEY can match it.
+  masterkey: sk-coa-dev
+  proxy_config:
+    model_list:
+      - model_name: coa-chat
+        litellm_params:
+          model: ollama_chat/qwen2.5:1.5b
+          api_base: http://coa-ollama:11434
+      - model_name: coa-fast
+        litellm_params:
+          model: ollama_chat/qwen2.5:1.5b
+          api_base: http://coa-ollama:11434
+      - model_name: coa-embed
+        litellm_params:
+          model: ollama/nomic-embed-text
+          api_base: http://coa-ollama:11434
+    litellm_settings:
+      drop_params: true
+      request_timeout: 600
+    general_settings:
+      master_key: os.environ/PROXY_MASTER_KEY
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 1Gi}
+
+vllm:
+  enabled: false
+tei:
+  enabled: false
+
+# =============================================================================
+# Trino: coordinator only (it also runs the work), dynamic catalogs for
+# source registration (in memory: re-register sources after a Trino restart).
+# =============================================================================
+trino:
+  server:
+    workers: 0
+    config:
+      query:
+        maxMemory: "512MB"
+    coordinatorExtraConfig: |
+      node-scheduler.include-coordinator=true
+      catalog.management=dynamic
+      catalog.store=memory
+  coordinator:
+    jvm:
+      maxHeapSize: 768M
+    config:
+      query:
+        maxMemoryPerNode: "256MB"
+    resources:
+      requests: {cpu: 100m, memory: 1Gi}
+      limits: {memory: 1Gi}
+
+opa:
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# =============================================================================
+# Off in this profile
+# =============================================================================
+openmetadata:
+  enabled: false
+
+otel-collector:
+  enabled: false
+kube-prometheus-stack:
+  enabled: false
+loki:
+  enabled: false
+tempo:
+  enabled: false
+grafana:
+  enabled: false
+
+# =============================================================================
+# Ingress: Envoy Gateway; hosts under coa.localhost to match the app chart.
+# =============================================================================
+envoy-gateway:
+  enabled: true
+  deployment:
+    replicas: 1
+    envoyGateway:
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 256Mi}
+
+ingress:
+  domain: coa.localhost
+  envoyProxy:
+    replicas: 1
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  routes:
+    keycloak:     {enabled: true, subdomain: keycloak, service: coa-keycloak-http, port: 80}
+    grafana:      {enabled: false}
+    temporal:     {enabled: false}
+    openmetadata: {enabled: false}
+    litellm:      {enabled: true, subdomain: llm, service: coa-litellm, port: 4000}

@@ -259,6 +259,8 @@ componentDefaults:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # Soft spread across nodes; ignored when `affinity` is set.
+  topologySpread: true
   terminationGracePeriodSeconds: 30
 
 components:

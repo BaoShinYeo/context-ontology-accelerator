@@ -1,0 +1,194 @@
+# COA app chart: low-compute profile for one node with about 4 vCPU / 16 GB,
+# next to deploy/helm/coa-foundation with its values-minimal.yaml in the same
+# namespace. Layer on top of values.yaml:
+#
+#   scripts/onprem/app-secret-from-foundation.sh coa     # creates Secret coa-app
+#   helm upgrade --install coa deploy/helm/coa -n coa -f deploy/helm/coa/values-minimal.yaml
+#
+# Single replicas, small requests, no HPA/PDB/anti-affinity, images imported
+# into k3d (tag dev). Endpoints are the foundation chart's fixed coa-* Service
+# names. Dev credentials only.
+
+global:
+  imageTag: dev
+  imagePullPolicy: Never
+
+env:
+  AWS_ENDPOINT_URL_S3: 'http://coa-seaweedfs-all-in-one.{{ include "coa.fns" . }}.svc:8333'
+  # Every regional S3 client on onprem uses this endpoint, so it must resolve
+  # inside the cluster. Browser uploads through presigned URLs then need the
+  # same name to resolve on the client (or upload from inside the cluster).
+  COA_S3_PUBLIC_ENDPOINT_URL: 'http://coa-seaweedfs-all-in-one.{{ include "coa.fns" . }}.svc:8333'
+  COA_OPENBAO_ADDR: 'http://coa-openbao.{{ include "coa.fns" . }}.svc:8200'
+  # OpenSearch runs with its security plugin off.
+  COA_OPENSEARCH_AUTH: none
+  COA_LLM_BASE_URL: 'http://coa-litellm.{{ include "coa.fns" . }}.svc:4000/v1'
+  COA_LLM_TIMEOUT_S: "600"
+  # nomic-embed-text (foundation values-minimal.yaml ollama/litellm).
+  COA_EMBED_DIMENSIONS: "768"
+  # LiteLLM has no guardrail hooks configured in this profile.
+  COA_GUARDRAIL_MODE: "off"
+  COA_SPARQL_QUERY_URL: 'http://coa-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/query'
+  COA_SPARQL_UPDATE_URL: 'http://coa-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/update'
+  COA_SPARQL_GSP_URL: 'http://coa-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/data'
+  COA_CYPHER_URI: 'bolt://coa-neo4j.{{ include "coa.fns" . }}.svc:7687'
+  COA_PGVECTOR_URI: 'postgresql://coa-pg-rw.{{ include "coa.fns" . }}.svc:5432/coa?sslmode=disable'
+  COA_PGVECTOR_USERNAME: coa
+  COA_TRINO_HOST: 'coa-trino.{{ include "coa.fns" . }}.svc'
+  COA_OPA_URL: 'http://coa-opa.{{ include "coa.fns" . }}.svc:8181'
+  COA_TEMPORAL_ADDRESS: 'coa-temporal-frontend.{{ include "coa.fns" . }}.svc:7233'
+  # OpenMetadata is off: the metadata store is the no-op client.
+  COA_OPENMETADATA_URL: ""
+  # Tokens carry the public issuer; keys are fetched from inside the cluster.
+  COA_OIDC_JWKS_URL: 'http://coa-keycloak-http.{{ include "coa.fns" . }}.svc/realms/{{ .Values.keycloak.realm.name }}/protocol/openid-connect/certs'
+  COA_WORKER_MAX_ACTIVITIES: "4"
+
+secretEnv:
+  - name: COA_PG_DSN
+  - name: AWS_ACCESS_KEY_ID
+  - name: AWS_SECRET_ACCESS_KEY
+  - name: COA_AMQP_URL
+  - name: COA_OPENBAO_TOKEN
+    optional: true
+  - name: COA_OPENSEARCH_PASSWORD
+    optional: true
+  - name: COA_LLM_API_KEY
+    optional: true
+  - name: COA_SPARQL_PASSWORD
+    optional: true
+  - name: COA_CYPHER_PASSWORD
+    optional: true
+  - name: COA_PGVECTOR_PASSWORD
+    optional: true
+
+config:
+  SCL_OPENSEARCH_ENDPOINT: 'http://coa-opensearch-master.{{ include "coa.fns" . }}.svc:9200'
+  ALLOW_NO_GUARDRAIL: "true"
+  CATALOG_SOURCE: none
+  BUILD_NUM_WORKERS: "1"
+  EXTRACTION_NUM_WORKERS: "1"
+  BULK_REVIEW_PARALLELISM: "2"
+
+secrets:
+  # Built from the foundation's generated Secrets by
+  # scripts/onprem/app-secret-from-foundation.sh.
+  existingSecret: coa-app
+  create: false
+
+componentDefaults:
+  replicas: 1
+  hpa: { enabled: false }
+  pdb: { enabled: false }
+  # One node: no spread constraints.
+  topologySpread: false
+  resources:
+    requests: { cpu: 20m, memory: 160Mi }
+    limits: { memory: 768Mi }
+  probe:
+    initialDelaySeconds: 20
+    failureThreshold: 10
+
+components:
+  context-manager:
+    replicas: 1
+    hpa: { enabled: false }
+    pdb: { enabled: false }
+    resources:
+      requests: { cpu: 50m, memory: 384Mi }
+      limits: { memory: 1536Mi }
+  mcp:
+    enabled: false
+  ontology-engine:
+    replicas: 1
+    hpa: { enabled: false }
+    pdb: { enabled: false }
+    resources:
+      requests: { cpu: 50m, memory: 384Mi }
+      limits: { memory: 1536Mi }
+  ontology-api: { replicas: 1, hpa: { enabled: false }, pdb: { enabled: false } }
+  control-plane: { replicas: 1, hpa: { enabled: false }, pdb: { enabled: false } }
+  sources: { replicas: 1, hpa: { enabled: false }, pdb: { enabled: false } }
+  metric-service: { replicas: 1, hpa: { enabled: false }, pdb: { enabled: false } }
+  data-layer: { replicas: 1, hpa: { enabled: false }, pdb: { enabled: false } }
+  worker:
+    replicas: 1
+    hpa: { enabled: false }
+    pdb: { enabled: false }
+    resources:
+      requests: { cpu: 20m, memory: 256Mi }
+      limits: { memory: 1Gi }
+  cache-invalidation:
+    resources:
+      requests: { cpu: 10m, memory: 96Mi }
+      limits: { memory: 384Mi }
+  web-app:
+    replicas: 1
+    pdb: { enabled: false }
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+vkg:
+  enabled: true
+  namespaces: [default]
+  spec:
+    resources:
+      requests: { cpu: 50m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    env:
+      ONTOP_JAVA_ARGS: "-Xmx512m"
+
+# One consumer Deployment for every queue.
+consumers:
+  defaults:
+    hpa: { enabled: false }
+    resources:
+      requests: { cpu: 20m, memory: 192Mi }
+      limits: { memory: 1Gi }
+  groups:
+    - name: all
+      queues:
+        - sources-db-scan-queue
+        - sources-bulk-review-queue
+        - sources-graph-verify-queue
+        - sources-doc-ingestion-queue
+        - sources-delete-queue
+        - metric-import-queue
+
+# Batch Jobs sized for the node; they run one at a time in practice.
+jobTemplates:
+  db-enrichment:
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+  doc-preprocessing:
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 2Gi }
+  kg-build:
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 2Gi }
+jobDefaults:
+  ttlSecondsAfterFinished: 1800
+
+bootstrap:
+  opensearch:
+    replicas: 0
+  openbao:
+    tokenTtl: 24h
+  rabbitmq:
+    managementUrl: 'http://coa-rabbitmq.{{ include "coa.fns" . }}.svc:15672'
+
+keycloak:
+  realm:
+    initialAdmin:
+      enabled: true
+      password: coa-dev-password
+
+networkPolicy:
+  enabled: true
+
+routing:
+  mode: gateway
+  publicPort: "8080"

@@ -62,7 +62,7 @@ spec:
       {{- if $spec.affinity }}
       affinity:
         {{- toYaml $spec.affinity | nindent 8 }}
-      {{- else }}
+      {{- else if $spec.topologySpread }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
