@@ -173,7 +173,7 @@ def read_table_for_asset(domain_id: str, asset_id: str, asset_name: str, data_so
 
 
 def _parse_asset(
-    client: SMUSClient,
+    client: MetadataStoreClient,
     asset_id: str,
     asset_name: str,
     data_source_id: str,
