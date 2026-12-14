@@ -20,6 +20,10 @@ dependencies = [
     "uvicorn>=0.48.0",
 ]
 
+[project.optional-dependencies]
+# On-prem profile: coa_mcp.http_app serves MCP behind the OIDC token check.
+onprem = ["coa-common[onprem]"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -29,6 +29,7 @@ from coa_common.label_language import LabelPreference
 from coa_common.language_tags import LanguageTagError
 from coa_common.logging import setup_logging
 from coa_common.metrics import emit_metric
+from coa_common.platform import is_onprem
 from coa_common.shacl import warm_sparql_parser
 from pydantic import ValidationError
 
@@ -63,6 +64,7 @@ from .metric_grant_names import resolve_names
 from .models import InvokeRequest, LlmUsageMetrics, TraceStep
 from .namespace_language import bind_label_preference
 from .orchestrator import Orchestrator
+from .pg_memory import DSN_ENV as PG_DSN_ENV
 from .preflight import SystemPreflight, Tier1Preflight, Tier2Preflight, Tier3Preflight
 from .role_resolver import ResolvedProfile, resolve_profile
 from .router import (
@@ -160,6 +162,12 @@ async def _lifespan(_app):
 # ALLOW_BODY_IDENTITY is for local runs only: a deployed runtime with it on does not start.
 refuse_body_identity_when_deployed()
 app = BedrockAgentCoreApp(lifespan=_lifespan)
+if is_onprem():
+    # No AgentCore inbound JWT authorizer in front of the runtime on-prem, and the
+    # entrypoint only decodes the token (identity.py), so verify it here first.
+    from coa_common.http_authorizer import JwtVerificationMiddleware
+
+    app.add_middleware(JwtVerificationMiddleware)
 
 _config: ServiceConfig | None = None
 _guardrail_provider: GuardrailConfigProvider | None = None
@@ -308,8 +316,10 @@ def _build_session_manager(config: ServiceConfig) -> SessionManager | None:
     """Conversation memory when MEMORY_ID is set and serve has its dedicated Bedrock role.
 
     Without the role, memory is off (no AgentCore call on any other credentials) but serve still initializes:
-    Tier 1 answers need no model.
+    Tier 1 answers need no model. On-prem, memory is the Postgres event store when ``COA_PG_DSN`` is set.
     """
+    if is_onprem():
+        return SessionManager.onprem() if os.environ.get(PG_DSN_ENV) else None
     if not config.memory_id:
         return None
     try:

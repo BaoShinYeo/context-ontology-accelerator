@@ -40,6 +40,8 @@ onprem = [
     "hvac>=2.3.0",
     "pika>=1.3.2",
     "psycopg[binary]>=3.2",
+    "starlette>=1.4.1",
+    "uvicorn>=0.48.0",
 ]
 
 # coa_common.testing (moto-backed fixtures for the packages' unit tests) ships in
