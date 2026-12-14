@@ -121,6 +121,7 @@ The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes usi
 - Replace the Neptune-specific calls (`neptune.algo.*`, `vectors.topK*`, query hints, the S3 bulk loader) and list them.
 - Add integration tests against `secoresearch/fuseki` and `neo4j:5-community`, which are already pulled locally.
 - pgvector needs the extension available in the CloudNativePG cluster. The foundation chart has not been checked for this.
+- **Last unit run on this branch (2026-12-14 15:58):** libs/common 3,910 passed; ontology-engine 6,294 passed (3 skipped, 2 xfailed); sources 3,642 passed. **context-manager printed no result, which suggests a crash or a collection error.** Investigate with `cd packages/context-manager && uv run --no-sync pytest tests/unit -q -x`.
 
 ### onprem/data-platform: partial
 
