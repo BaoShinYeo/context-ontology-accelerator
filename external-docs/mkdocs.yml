@@ -15,6 +15,7 @@ nav:
     - Architecture: architecture.md
   - User Guide:
     - Deploying Context Ontology Accelerator: user-guide/deploying.md
+    - Deploying On-Prem (Kubernetes + Helm): user-guide/deploying-onprem.md
     - Namespaces: user-guide/namespaces.md
     - Sources: user-guide/sources.md
     - Ontologies: user-guide/ontologies.md

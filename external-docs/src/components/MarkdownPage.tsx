@@ -14,6 +14,7 @@ import { slugify } from '../utils/slugify'
 const mdFileToPageId: Record<string, PageId> = {
   'architecture.md': 'architecture',
   'deploying.md': 'deploying',
+  'deploying-onprem.md': 'deploying-onprem',
   'namespaces.md': 'namespaces',
   'authentication-setup.md': 'authentication-setup',
   'role-permission-management.md': 'role-permissions',
