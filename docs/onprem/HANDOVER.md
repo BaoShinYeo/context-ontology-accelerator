@@ -1,6 +1,6 @@
 # On-prem open-source profile: handover
 
-Status as of 2026-12-14 16:00 (UTC+8).
+Status as of 2026-12-14 18:56 (UTC+8). The integration branch `onprem/integration` runs end to end on a single k3d node; see [Integration and single-node run](#integration-and-single-node-run) first.
 
 The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes using only open-source components, while keeping AWS as a supported profile. The full plan is in [PLAN.md](PLAN.md), and an interactive review page is in [onprem-migration-plan.html](onprem-migration-plan.html).
 
@@ -15,6 +15,96 @@ The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes usi
   - `uv.lock` was not refreshed, except on `onprem/workflows`, which adds a workspace member.
 - Umbrella PR [#1](https://github.com/Bain/context-ontology-accelerator/pull/1) (`onprem/base` into `main`) is open. No workstream PRs have been opened yet.
 - Implementation stopped when the Cursor account hit its monthly usage limit. Commits prefixed `WIP:` were saved at that point. They are unverified and skipped the pre-commit hooks.
+
+## Integration and single-node run
+
+`onprem/integration` is `onprem/base` plus the nine workstream branches, merged in this order: platform-adapters, pg-dao, compute, workflows, ai-backends, graph-stores, data-platform, deploy, app-chart. `onprem/ai-backends-alt` was not merged. On top of the merges it has the integration work, the low-compute profile and the fixes the first real install needed. It is open as a PR into `onprem/base`.
+
+### What works (verified on k3d, one node)
+
+The smoke test (`scripts/onprem/smoke-test.sh`) passes:
+
+| Step | Result |
+|---|---|
+| Keycloak login | Password grant on the imported `coa` realm. The token's `iss` is the public issuer, `aud` is `coa`, the `Admin` group maps to `platform-admin`. |
+| Create a namespace | `POST /namespaces` through the gateway, the control-plane `http_app` and the in-process authorizer (Cedar, roles seeded by the bootstrap Job). |
+| Register a Postgres source | `deploy/k3d/demo-db.yaml` seeds `sales.customers` / `sales.orders`. Credentials come from OpenBao (`arn:...:secret:demo-db` maps to KV path `demo-db`, bound by `custom_metadata`). The RabbitMQ consumer starts the `sources-db-scan-pipeline` Temporal workflow: discovery, Trino dynamic catalog, the `db-enrichment` Kubernetes Job. The source ends `PENDING_REVIEW`. |
+| Query through serve | `POST /serve/invocations` runs the orchestrator: 768-dim query embedding from Ollama, tier routing, tier-3 agentic synthesis on `qwen2.5:1.5b` through LiteLLM. It answers, with no data (see Remaining). |
+| Document ingestion | Presigned upload to SeaweedFS, document source, `sources-doc-ingestion-pipeline` workflow: preprocessing Job, kg-build Job (graphrag extraction through the gateway, lexical graph in Neo4j, chunk/topic vectors in pgvector). The workflow completes and the source is `COMPLETED`. |
+
+Unit tests (`pytest --timeout=120`, `-n` where it helps): libs/common 4,194 passed; context-manager 18,532; sources 3,696; control-plane 1,094; ontology-engine 6,301; metric-service 6,144; mcp-server 650; data-layer 348; workflows 70; repo `tests/unit` 865 (with `COA_PUBLIC_MIRROR=1`). The live Postgres DAO and table-shim tests (11) pass against a real database with `COA_PG_TEST_DSN`. mypy (the pre-commit hook) on every changed file reports no errors that `onprem/base` does not already have.
+
+### Integration work done here
+
+- **Client factories:** `coa_serve/clients/factory.py` builds the graph (SPARQL/Fuseki), LLM (`OpenAICompatLLMClient`), federated SQL (`TrinoQueryExecutor`) and lexical store URIs (Neo4j, pgvector) by platform; `main.py` and `tier3/agentic/factory.py` use those builders. Redshift dispatch is off on onprem.
+- **Entrypoints:** `coa_workflows.worker` (4 pipelines; namespace deletion logged as not hosted), `coa_workflows.consumer` (one thread per `--queue`, SQS-shaped events; metric-import and glue-event queues skipped with a log line), `coa_workflows.cache_invalidation` (LISTEN on the outbox NOTIFY, feeds the stream handler), `coa_workflows.starter` (`TemporalWorkflowStarter`; rescan schedules log and do nothing) and `coa_workflows.scan_trigger` (port of the standalone scan trigger).
+- **Doc ingestion trigger** starts, stops and describes runs through the workflow starter and writes the run-fenced execution ID through the DAO; the DynamoDB admission semaphore is skipped on onprem.
+- **DynamoDB bypasses:** `coa_common.dao.table_shim` is a boto3 `Table` look-alike over `PostgresDAO` (get/put/update/delete/query/scan/batch_writer, `Key`/`Attr` conditions). Every `boto3.resource("dynamodb")` site uses it on onprem.
+- **Metadata store:** no-op `MetadataStoreClient` on onprem at every SMUS construction site (OpenMetadata client not implemented; a set `COA_OPENMETADATA_URL` logs a warning).
+- **Authorization seed:** `coa_control_plane.authorization.seed` writes the built-in roles and claims-mapping grants (the AWS authnz custom resources); the bootstrap Job runs it.
+- **uv.lock** regenerated for the merged `onprem` extras. Every imaged package has an `onprem` extra and the Dockerfile installs it; `coa-sources[onprem-api]` adds the control-plane authorizer for the API image and `[onprem-drivers]` the database drivers for discovery.
+- **Chart reconciliation:** Job templates use the workflow task names (`db-enrichment`, `doc-preprocessing`, `kg-build`) and are mounted into the worker as `COA_TASK_JOB_TEMPLATE_<TASK>`, `backoffLimit: 0`, 8 h fallback deadline, Fargate-sized resources by default. The `config` keys are also injected as env vars (the services read table and queue names from `os.environ`). RabbitMQ bootstrap declares the message bus's own topology (classic queue + `<name>.dlq` via `coa.dlx`). An `ontology-api` component serves the ontology-engine routes through `api_proxy_handler`. `routes.json` is baked into the images. `/serve` and `/mcp` strip their prefix. SQL files apply in lexical order: `001_coa_schema.sql`, `010_sessions.sql`, `020_lexical_vectors.sql`.
+
+### Fixes the first real install needed
+
+- **coa-foundation:** CNPG `nameOverride: cloudnative-pg` (the operator exited, it could not find its Deployment); Fuseki runs as group 0 and gets a writable copy of the assembler; first-install pass 1 waits for the operators only.
+- **coa:** `AWS_DEFAULT_REGION` (botocore ignores `AWS_REGION`); `WORKBENCH_BACKEND: onprem`; `COA_GUARDRAIL_MODE` takes `litellm|none`; serve's `OPENSEARCH_ENDPOINT` / `NEPTUNE_ENDPOINT` / `VKG_ENDPOINT`; `BUCKET_NAME`; optional OpenSearch password in the bootstrap; the MCP client's session limits within the realm's; the seeded admin has a first and last name (Keycloak 26).
+- **Code:** `openai.Timeout` (openai 3.x rejects `httpx.Timeout`); the control-plane authorizer hunks lost in the pg-dao/compute merge; namespace creation skips the DataZone memberships and Athena workgroup; `COA_JDBC_TLS=disable` (onprem only) for in-cluster databases without TLS; kg-build extracts through `gateway_llama_index_llm()` and health-checks pgvector; batch-task Dockerfiles take `COA_EXTRAS=onprem`.
+- **Tests:** the workflows suite no longer hangs (the doc-ingestion stop test runs on its own time-skipping server); the new on-prem test files carry the `unit` marker.
+
+### Low-compute profile
+
+`deploy/helm/coa-foundation/values-minimal.yaml` and `deploy/helm/coa/values-minimal.yaml` target one node with about 4 vCPU / 16 GB: single replicas, small requests, small PVCs, no PDB/HPA/spread constraints.
+
+- **On:** CloudNativePG (database `coa` with `vector`), SeaweedFS, OpenBao dev mode (root token `root`, in memory), Keycloak (realm import), OpenSearch single node without security, Fuseki (`coa` dataset, `unionDefaultGraph`, 60 s query timeout), Neo4j Community, Temporal (4 history shards, no web UI), RabbitMQ, LiteLLM, Ollama on CPU (`qwen2.5:1.5b` for `coa-chat`/`coa-fast`, `nomic-embed-text` for `coa-embed`, `COA_EMBED_DIMENSIONS=768`), Trino coordinator-only with dynamic catalogs + OPA, Envoy Gateway.
+- **Off:** OpenMetadata (metadata store is the no-op client), opensearch-dashboards, otel-collector, kube-prometheus-stack, Loki, Tempo, Grafana, vLLM, TEI, AGE, the MCP server.
+- **Dev-only shortcuts:** LiteLLM master key `sk-coa-dev`, guardrails off, `COA_JDBC_TLS=disable`, `COA_S3_PUBLIC_ENDPOINT_URL` is the in-cluster SeaweedFS URL (browser uploads need that name to resolve, or upload from inside the cluster), one VKG instance for every namespace, Trino catalogs in memory (re-register sources after a Trino restart).
+- `values.yaml` / `values-prod.yaml` keep their profiles; they only received the bug fixes listed above.
+
+### Bring-up
+
+```bash
+make setup                                   # mise toolchain + uv sync
+PROFILE=minimal ./scripts/onprem/dev-up.sh   # k3d (1 node), foundation (2 passes), images, app chart
+GW=http://127.0.0.1:8080 ./scripts/onprem/smoke-test.sh
+```
+
+`dev-up.sh` with `PROFILE=minimal` creates a one-node cluster, registers the foundation chart's Helm repos, installs the foundation in two passes (operators first, then `customResources`), builds and imports the 12 images, writes the app Secret from the foundation's generated credentials (`scripts/onprem/app-secret-from-foundation.sh`), installs the app chart (migrations and bootstrap run as hooks) and restarts Keycloak to import the realm. No `EXTRA_CA_CERT` is needed without a TLS-intercepting proxy.
+
+Environment notes from the cloud VM this was verified on:
+
+- The kernel has no VXLAN support: use `FLANNEL_BACKEND=host-gw`.
+- Legacy iptables had `FORWARD DROP`, which blocked container-to-container traffic: `sudo iptables-legacy -P FORWARD ACCEPT`.
+- The kernel lacks the iptables `multiport` match, so k3s ServiceLB (hostPort) cannot start and nothing listens on `:8080`. Reach the gateway with `kubectl -n coa port-forward svc/envoy-coa-coa-gateway-<hash> 18080:80` and `GW=http://127.0.0.1:18080`. A normal Docker Desktop or Linux host does not need this.
+
+### Resource usage
+
+`kubectl top`, all workloads idle after the smoke test (one node, 8 vCPU / 47 GB VM):
+
+| | CPU | Memory |
+|---|---|---|
+| Node (k3s, page cache included) | 828m | 12,580 Mi |
+| Sum of pods in `coa` | 713m | 8,140 Mi |
+| Ollama (models loaded) | 411m | 2,045 Mi |
+| Trino coordinator | 18m | 899 Mi |
+| OpenSearch | 15m | 833 Mi |
+| LiteLLM | 12m | 725 Mi |
+| Neo4j | 123m | 669 Mi |
+| Keycloak | 2m | 668 Mi |
+| context-manager (serve) | 7m | 395 Mi |
+| Every other pod | under 215 Mi each | |
+
+Requests: about 2.1 vCPU / 10.6 GiB in total (foundation 1.65 vCPU / 7.4 GiB, plus Postgres and RabbitMQ 0.15 vCPU / 0.6 GiB, app 0.3 vCPU / 2.6 GiB). Jobs and LLM calls add CPU while they run; the Neo4j chart refuses less than 500m / 2Gi.
+
+### Remaining (found during the run)
+
+- **Retrieval over ingested documents:** serve's tier-3 vector and chunk searches query OpenSearch indices, while kg-build writes chunks to pgvector, so document answers come back empty. The graphrag lexical retriever is off on onprem (it configures Bedrock models). Point serve's vector search at pgvector, or have kg-build write OpenSearch.
+- **Catalog:** with the no-op metadata store, discovered tables are not kept anywhere, so enrichment, review and ontology generation see no tables, and serve has nothing to translate SQL against. An OpenMetadata client (or a small Postgres-backed store) is needed for the database path past `PENDING_REVIEW`.
+- **Serve:** the router step errors (`routing.select`), and a SPARQL call returns an HTTP error while the namespace has no ontology; check once an ontology is published.
+- **Still Step Functions:** source deletion and run-cleanup starts in `sources_handler`, and the namespace delete handler. The namespace-deletion workflow is not written. `ingestion_dlq`, `control-plane namespace cleanup` and ontology-engine's `api_proxy_handler` still use the low-level DynamoDB client.
+- **VKG:** one instance per namespace is named `vkg-<namespace>` in the chart, but serve rewrites `://vkg.` to `://vkg-<namespace-id>.`; the minimal profile points every namespace at one instance.
+- **Web app:** builds AgentCore invocation URLs from an ARN; not checked against `/serve` on onprem.
+- **Not covered by the smoke test:** metric import (queue disabled), rescan schedules, MCP, Databricks/Snowflake sources (Snowflake driver left out of `onprem-drivers`).
 
 ## Status by workstream
 
@@ -254,6 +344,8 @@ Already in place from `4d1af53`:
 
 ## Integration work not owned by any branch
 
+Items 1–3 and 5 are done on `onprem/integration` (see above); item 4 stands.
+
 1. Wire `packages/context-manager/src/coa_serve/clients/factory.py` for onprem: the LLM (`OpenAICompatLLMClient`), the graph (the SPARQL client), vectors (OpenSearch basic auth or pgvector), the query executor (`TrinoQueryExecutor`) and the lexical retriever URIs.
 2. Refresh `uv.lock` once for all the new optional `onprem` extras (psycopg, hvac, pika, temporalio, kubernetes, trino, neo4j, openai, pytesseract), plus the new `packages/workflows` member.
 3. Reconcile names across branches: env vars, `http_app` modules, worker and consumer commands, `routes.json`, and the `deploy/sql` file order (`001_coa_schema.sql`, `010_sessions.sql`).
@@ -267,7 +359,7 @@ Already in place from `4d1af53`:
 3. `onprem/compute`, then `onprem/workflows`
 4. `onprem/ai-backends`, `onprem/graph-stores` and `onprem/data-platform`, in any order
 5. `onprem/deploy`, then `onprem/app-chart`
-6. An integration branch with the work above
+6. An integration branch with the work above: `onprem/integration`, PR into `onprem/base`
 
 Merge each workstream PR into `onprem/base` first, and open one umbrella PR from `onprem/base` to `main`.
 
