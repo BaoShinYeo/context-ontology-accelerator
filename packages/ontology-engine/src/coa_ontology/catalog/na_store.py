@@ -535,7 +535,8 @@ def store_embedding(data: dict, namespace: str | None = None) -> dict:
     else:
         vec_str = ",".join(str(v) for v in padded)
         _oc_query(
-            f"MATCH (e) WHERE id(e) = $nid CALL neptune.algo.vectors.upsert(e, [{vec_str}]) YIELD success RETURN success",
+            f"MATCH (e) WHERE id(e) = $nid "
+            f"CALL neptune.algo.vectors.upsert(e, [{vec_str}]) YIELD success RETURN success",
             {"nid": nid},
         )
     # Link to entity node if it exists (namespace-scoped)

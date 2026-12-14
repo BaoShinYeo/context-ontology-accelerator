@@ -69,7 +69,14 @@ REJECTION_GUARDRAIL = "guardrail"
 REJECTION_CONTENT_FILTER = "content_filter"
 
 # Bedrock effort levels -> OpenAI ``reasoning_effort``. Levels above ``high`` clamp to it.
-_REASONING_EFFORT = {"minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
+_REASONING_EFFORT = {
+    "minimal": "minimal",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "high",
+    "max": "high",
+}
 
 # The guardrail "type" stamped on the synthetic Converse trace for a LiteLLM block.
 LITELLM_GUARDRAIL_TYPE = "LITELLM_GUARDRAIL"
@@ -255,7 +262,9 @@ def _content_parts(blocks: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
         elif "cachePoint" in block:
             continue
         else:
-            raise ValueError(f"Converse content block {sorted(block)} is not supported by the OpenAI-compatible gateway")
+            raise ValueError(
+                f"Converse content block {sorted(block)} is not supported by the OpenAI-compatible gateway"
+            )
     return parts
 
 
@@ -437,7 +446,9 @@ class ConverseShim:
         if self._client is None:
             with self._lock:
                 if self._client is None:
-                    self._client = openai_client(self._settings, timeout_s=self._timeout_s, max_retries=self._max_retries)
+                    self._client = openai_client(
+                        self._settings, timeout_s=self._timeout_s, max_retries=self._max_retries
+                    )
         return self._client
 
     def converse(self, **request: Any) -> dict[str, Any]:
@@ -458,7 +469,9 @@ class ConverseShim:
         kwargs = chat_request_from_converse(request, self._settings)
         kwargs["stream"] = True
         kwargs["stream_options"] = {"include_usage": True}
-        return {"stream": _ChatEventStream(lambda: self._openai().chat.completions.create(**kwargs), _guardrail_id(kwargs))}
+        return {
+            "stream": _ChatEventStream(lambda: self._openai().chat.completions.create(**kwargs), _guardrail_id(kwargs))
+        }
 
     def close(self) -> None:
         """Release the HTTP connection pool."""
