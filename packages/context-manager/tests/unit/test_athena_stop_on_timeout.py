@@ -19,7 +19,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from coa_serve import main
+from coa_serve.clients import factory
 from coa_serve.clients.athena import AthenaQueryExecutor, AthenaTimeoutError
 from structlog.testing import capture_logs
 
@@ -96,7 +96,7 @@ async def test_an_executor_that_does_not_opt_in_never_stops_a_query() -> None:
 def test_serves_athena_executor_stops_a_query_it_gave_up_on() -> None:
     calls = [
         node
-        for node in ast.walk(ast.parse(inspect.getsource(main)))
+        for node in ast.walk(ast.parse(inspect.getsource(factory)))
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "AthenaQueryExecutor"
     ]
     stops = [ast.literal_eval(kw.value) for call in calls for kw in call.keywords if kw.arg == "stop_on_timeout"]

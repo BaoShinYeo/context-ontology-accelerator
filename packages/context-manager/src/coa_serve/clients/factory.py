@@ -15,13 +15,18 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import structlog
+from coa_common.platform import is_onprem
 
-from .base import ClientSet
+from .base import ClientSet, LLMClient
 from .bedrock_role import ROLE_ENV
 
 if TYPE_CHECKING:
     from ..config import ServiceConfig
     from ..lexical.baseline_retriever import BaselineLexicalRetriever
+    from .athena import AthenaQueryExecutor
+    from .neptune import NeptuneGraphClient
+    from .sources_registry import SourcesRegistry
+    from .trino import TrinoQueryExecutor
 
 logger = structlog.get_logger(__name__)
 
@@ -96,18 +101,82 @@ def build_clients() -> ClientSet:
 
 
 def _build_default_clients() -> ClientSet:
-    from .bedrock import BedrockLLMClient
-    from .neptune import NeptuneGraphClient
     from .opensearch import OpenSearchVectorClient
     from .source_db import SourceDBQueryExecutor
 
     return ClientSet(
-        graph=NeptuneGraphClient(),
+        graph=build_graph_client(),
         vector=OpenSearchVectorClient(),
-        llm=BedrockLLMClient(),
+        llm=build_llm_client(),
         # Executes authorized SQL directly against customer relational databases.
         query_executor=SourceDBQueryExecutor(),
     )
+
+
+def build_graph_client(endpoint: str | None = None) -> NeptuneGraphClient:
+    """The ontology graph client: Neptune on AWS, the ``COA_SPARQL_*`` endpoint (Fuseki) on-prem."""
+    if is_onprem():
+        from .sparql_graph import SparqlGraphClient
+
+        return SparqlGraphClient()
+    from .neptune import NeptuneGraphClient
+
+    return NeptuneGraphClient(endpoint=endpoint) if endpoint is not None else NeptuneGraphClient()
+
+
+def build_llm_client(model_id: str | None = None, region: str | None = None) -> LLMClient:
+    """The LLM client: Bedrock on AWS, the OpenAI-compatible gateway (``COA_LLM_*``) on-prem."""
+    if is_onprem():
+        from .openai_compat import OpenAICompatLLMClient
+
+        return OpenAICompatLLMClient()
+    from .bedrock import BedrockLLMClient
+
+    if model_id is None and region is None:
+        return BedrockLLMClient()
+    return BedrockLLMClient(model_id=model_id, region=region)
+
+
+def build_federated_executor(
+    *, region: str | None, sources_registry: SourcesRegistry
+) -> AthenaQueryExecutor | TrinoQueryExecutor:
+    """The cross-source SQL engine: Athena on AWS, Trino (``COA_TRINO_*``) on-prem."""
+    if is_onprem():
+        from .trino import TrinoQueryExecutor
+
+        return TrinoQueryExecutor(sources_registry=sources_registry, region=region)
+    from .athena import AthenaQueryExecutor
+
+    return AthenaQueryExecutor(region=region, sources_registry=sources_registry, stop_on_timeout=True)
+
+
+def lexical_graph_store_uri(config: ServiceConfig) -> str | None:
+    """The graphrag graph-store URI, or None when the deployment has no lexical graph store.
+
+    On-prem this is the Neo4j store from ``COA_CYPHER_*``; on AWS it is derived from the Neptune endpoint.
+    """
+    if is_onprem():
+        from ..lexical.onprem import onprem_graph_store_uri
+
+        try:
+            return onprem_graph_store_uri()
+        except ValueError as exc:
+            logger.warning("lexical_graph_store_unconfigured", reason=str(exc))
+            return None
+    return _graph_store_uri(config.neptune_endpoint) if config.neptune_endpoint else None
+
+
+def lexical_vector_store_uri(config: ServiceConfig) -> str | None:
+    """The graphrag vector-store URI: pgvector (``COA_PGVECTOR_*``) on-prem, OpenSearch Serverless on AWS."""
+    if is_onprem():
+        from ..lexical.onprem import onprem_vector_store_uri
+
+        try:
+            return onprem_vector_store_uri()
+        except ValueError as exc:
+            logger.warning("lexical_vector_store_unconfigured", reason=str(exc))
+            return None
+    return f"aoss://{config.opensearch_endpoint}" if config.opensearch_endpoint else None
 
 
 def build_lexical_retriever(
@@ -138,7 +207,18 @@ def build_lexical_retriever(
     to address), or when serve has no dedicated Bedrock role: lexical is
     then reported unavailable instead of running on the runtime role's credentials.
     """
-    if not config.neptune_endpoint or not config.opensearch_endpoint:
+    graph_uri = lexical_graph_store_uri(config)
+    vector_store_uri = lexical_vector_store_uri(config)
+    if not graph_uri or not vector_store_uri:
+        return None
+    if is_onprem():
+        # BaselineLexicalRetriever configures graphrag with Bedrock models (baseline_retriever._use_bedrock_role).
+        logger.warning(
+            "lexical_retriever_unavailable",
+            reason="graphrag retrieval still uses Bedrock models; not supported on onprem yet",
+            graph_store_uri=graph_uri,
+            vector_store_uri=vector_store_uri,
+        )
         return None
     if not os.environ.get(ROLE_ENV, "").strip():
         logger.warning("lexical_retriever_unavailable", reason="no dedicated Bedrock role", env=ROLE_ENV)
@@ -160,9 +240,6 @@ def build_lexical_retriever(
 
     from ..lexical import BaselineLexicalRetriever
     from ..lexical.strategies import DEFAULT_SPEC
-
-    graph_uri = _graph_store_uri(config.neptune_endpoint)
-    vector_store_uri = f"aoss://{config.opensearch_endpoint}"
 
     logger.info(
         "building_lexical_retriever",

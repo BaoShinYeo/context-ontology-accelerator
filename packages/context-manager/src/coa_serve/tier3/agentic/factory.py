@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from ...clients.factory import _graph_store_uri, build_lexical_retriever
+from ...clients.factory import build_lexical_retriever, lexical_graph_store_uri
 from ...served_version import ServedVersionReader
 from ..vector_retriever import VectorRetriever
 from .budget import AgenticBudgetConfig
@@ -168,7 +168,8 @@ def build_tool_registry(
         The populated :class:`ToolRegistry`, never exposed outside the Serve_Layer.
     """
     registry = ToolRegistry()
-    has_neptune = bool(config.neptune_endpoint)
+    graph_store_uri = lexical_graph_store_uri(config)
+    has_neptune = graph_store_uri is not None
     has_opensearch = bool(config.opensearch_endpoint)
     embed_client = clients.llm
 
@@ -191,8 +192,8 @@ def build_tool_registry(
         )
 
     # ── Graph_Traversal_Tool — neptune ───────────────────────
-    if has_neptune:
-        build_graph_tool(registry, _graph_store_uri(config.neptune_endpoint))
+    if graph_store_uri is not None:
+        build_graph_tool(registry, graph_store_uri)
     else:
         logger.warning(
             "agentic_tool_omitted",
@@ -204,8 +205,8 @@ def build_tool_registry(
     # ── Chunk_Expansion_Tool — neptune + opt-in flag (DISABLED by default) ──
     # Chunk-window expansion did not improve accuracy in benchmarks, so it is off by
     # default. Set AGENTIC_ENABLE_CHUNK_WINDOW=1 to enable it.
-    if has_neptune and os.getenv("AGENTIC_ENABLE_CHUNK_WINDOW", "") == "1":
-        build_chunk_expansion_tool(registry, _graph_store_uri(config.neptune_endpoint))
+    if graph_store_uri is not None and os.getenv("AGENTIC_ENABLE_CHUNK_WINDOW", "") == "1":
+        build_chunk_expansion_tool(registry, graph_store_uri)
     elif has_neptune:
         logger.info(
             "agentic_tool_disabled",

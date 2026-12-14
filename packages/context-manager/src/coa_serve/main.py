@@ -34,10 +34,10 @@ from coa_common.shacl import warm_sparql_parser
 from pydantic import ValidationError
 
 from . import structured_request
-from .clients.athena import AthenaQueryExecutor
-from .clients.bedrock import BedrockLLMClient, role_screener
+from .clients.bedrock import role_screener
 from .clients.bedrock_role import BedrockRoleUnavailable
 from .clients.composite_executor import CompositeQueryExecutor
+from .clients.factory import build_federated_executor, build_graph_client, build_llm_client
 from .clients.neptune import NeptuneGraphClient
 from .clients.opensearch import OpenSearchVectorClient
 from .clients.sparql_clients import SparqlClientCache
@@ -369,10 +369,10 @@ async def _ensure_initialized():
             )
 
         # Build client layer
-        neptune_client = NeptuneGraphClient(endpoint=config.neptune_endpoint)
+        neptune_client = build_graph_client(config.neptune_endpoint)
         _metric_grant_graph = neptune_client
         opensearch_client = OpenSearchVectorClient(endpoint=config.opensearch_endpoint)
-        bedrock_client = BedrockLLMClient(model_id=config.bedrock_model_id, region=config.bedrock_region)
+        bedrock_client = build_llm_client(config.bedrock_model_id, config.bedrock_region)
         # Imports llama-index (about 1s): off the event loop, and a broken install fails init.
         await asyncio.to_thread(bedrock_client.prime)
         # VKG endpoint used as template: "://vkg." is replaced with "://vkg-{ns}." per request
@@ -388,9 +388,7 @@ async def _ensure_initialized():
         # With a sources table, a reader that asks for the committed-run view
         # outside a request scope gets an unavailable one instead of reading every run.
         require_run_scope(sources_registry.available)
-        athena_executor = AthenaQueryExecutor(
-            region=config.bedrock_region, sources_registry=sources_registry, stop_on_timeout=True
-        )
+        athena_executor = build_federated_executor(region=config.bedrock_region, sources_registry=sources_registry)
 
         # Single-vs-cross-source dispatcher. Direct JDBC is the default fast path
         # for single-source queries (one catalog, all-qualified tables, a resolvable
@@ -423,6 +421,9 @@ async def _ensure_initialized():
         # Athena). Never regresses non-Redshift sources.
         redshift_executor = None
         redshift_disabled = os.environ.get("SCL_DISABLE_REDSHIFT_DISPATCH", "").lower() == "true"
+        if is_onprem() and not redshift_disabled:
+            logger.info("redshift_dispatch_disabled", reason="Redshift Data API is AWS-only")
+            redshift_disabled = True
         if not redshift_disabled and config.data_sources_table:
             try:
                 from .clients.redshift_data import RedshiftDataAPIExecutor
