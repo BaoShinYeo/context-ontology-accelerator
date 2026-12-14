@@ -74,6 +74,7 @@ dependencies = [
 onprem = [
     "coa-common[onprem]",
     "psycopg[binary]>=3.2",
+    "openai>=1.60",
 ]
 
 [build-system]

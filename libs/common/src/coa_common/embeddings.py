@@ -47,7 +47,9 @@ from botocore.exceptions import ClientError, ConnectTimeoutError, ReadTimeoutErr
 from coa_common.bedrock_metrics import CostTracker
 from coa_common.config import resolve_region
 from coa_common.constants import DEFAULT_EMBED_DIMENSIONS, DEFAULT_EMBED_MODEL_ID
+from coa_common.llm_gateway import GatewaySettings, openai_client, to_client_error
 from coa_common.metrics import emit_metric
+from coa_common.platform import is_onprem
 
 logger = structlog.get_logger(__name__)
 
@@ -201,6 +203,8 @@ class BedrockEmbedder:
     Args:
         model_id: Bedrock model / inference-profile id. Defaults to the
             ``BEDROCK_EMBED_MODEL_ID`` env var, then :data:`DEFAULT_EMBED_MODEL_ID`.
+            On ``COA_PLATFORM=onprem`` construction returns an
+            :class:`OpenAICompatEmbedder` with the same API instead.
         dimensions: Output embedding dimensions.
         region: AWS region; defaults to ``BEDROCK_REGION`` / resolved region.
         max_workers: Thread-pool size for :meth:`embed_documents` batch calls.
@@ -222,6 +226,12 @@ class BedrockEmbedder:
             Bedrock role). ``None`` keeps the default ``boto3.client`` path.
     """
 
+    def __new__(cls, *args: Any, **kwargs: Any) -> BedrockEmbedder:
+        """Build an :class:`OpenAICompatEmbedder` on onprem, so every existing construction site routes there."""
+        if cls is BedrockEmbedder and is_onprem():
+            return super().__new__(OpenAICompatEmbedder)
+        return super().__new__(cls)
+
     def __init__(
         self,
         model_id: str | None = None,
@@ -235,7 +245,7 @@ class BedrockEmbedder:
         retries: int | None = None,
     ) -> None:
         """Resolve model/region/timeout config and clamp the batch size (see class Args)."""
-        self.model_id = model_id or os.environ.get("BEDROCK_EMBED_MODEL_ID", DEFAULT_EMBED_MODEL_ID)
+        self.model_id = model_id if model_id else os.environ.get("BEDROCK_EMBED_MODEL_ID", DEFAULT_EMBED_MODEL_ID)
         self.dimensions = dimensions
         self._region = region or os.environ.get("BEDROCK_REGION", resolve_region())
         self._max_workers = max_workers
@@ -431,6 +441,111 @@ class BedrockEmbedder:
             with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
                 return list(pool.map(self.embed_document, texts))
         return self._embed_batch(texts, "document")
+
+
+class OpenAICompatEmbedder(BedrockEmbedder):
+    """:class:`BedrockEmbedder`'s API over the gateway's OpenAI-compatible ``/embeddings`` (``COA_PLATFORM=onprem``).
+
+    The model is ``COA_EMBED_MODEL`` (a Bedrock model id maps onto it) and every
+    vector must have ``dimensions`` entries, else the call raises. Query and
+    document text embed the same way. ``region`` and ``session_factory`` are ignored;
+    ``batch_size`` texts go in one request, the chunks fanned out over ``max_workers``.
+    """
+
+    def __init__(
+        self,
+        model_id: str | None = None,
+        dimensions: int = DEFAULT_EMBED_DIMENSIONS,
+        region: str | None = None,
+        max_workers: int = 10,
+        read_timeout: float | None = None,
+        batch_size: int | None = None,
+        cost_tracker: CostTracker | None = None,
+        session_factory: Callable[[], boto3.session.Session] | None = None,
+        retries: int | None = None,
+    ) -> None:
+        """Resolve the gateway settings and the embed alias (see class docstring)."""
+        self._settings = GatewaySettings.from_env()
+        self.model_id = self._settings.resolve_embed_model(model_id or os.environ.get("BEDROCK_EMBED_MODEL_ID"))
+        self.dimensions = dimensions
+        self._region = region or ""
+        self._max_workers = max_workers
+        self._read_timeout = read_timeout if read_timeout is not None else _env_read_timeout()
+        self._retries = retries
+        self._batch_size = max(1, min(96, batch_size if batch_size is not None else _env_batch_size()))
+        self._cost_tracker = cost_tracker
+        self._session_factory = None
+        self._client = None
+        self._client_lock = threading.Lock()
+
+    @property
+    def client(self) -> Any:
+        """Lazily construct and cache the ``openai.OpenAI`` client (thread-safe)."""
+        if self._client is None:
+            with self._client_lock:
+                if self._client is None:
+                    self._client = openai_client(
+                        self._settings, timeout_s=self._read_timeout, max_retries=self._retries
+                    )
+        return self._client
+
+    def _embed_texts(self, texts: list[str]) -> list[list[float]]:
+        try:
+            response = self.client.embeddings.create(
+                model=self.model_id, input=[_prep(t) for t in texts], encoding_format="float"
+            )
+        except Exception as exc:
+            raise to_client_error(exc, "Embeddings") from exc
+        vectors = [list(d.embedding) for d in sorted(response.data, key=lambda d: d.index)]
+        if len(vectors) != len(texts):
+            raise ValueError(f"Gateway returned {len(vectors)} vectors for {len(texts)} inputs (model={self.model_id})")
+        for vector in vectors:
+            if len(vector) != self.dimensions:
+                raise EmbeddingDimensionMismatchError(
+                    f"Embedding model {self.model_id!r} returned {len(vector)}-dimension vectors but "
+                    f"{self.dimensions} are configured (COA_EMBED_DIMENSIONS). Set it to the model's dimension "
+                    "and re-embed existing namespaces (scripts/onprem/reembed.py)."
+                )
+        if self._cost_tracker is not None:
+            prompt_tokens = getattr(getattr(response, "usage", None), "prompt_tokens", None)
+            tokens = prompt_tokens if isinstance(prompt_tokens, int) else sum(self._input_tokens(t, {}) for t in texts)
+            self._cost_tracker.record("embed", self.model_id, tokens, 0)
+        return vectors
+
+    def _embed(self, text: str, input_type: InputType) -> list[float]:
+        return self._embed_texts([text])[0]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Embed many documents in ``batch_size`` requests, order preserved, one vector per input."""
+        chunks = [texts[i : i + self._batch_size] for i in range(0, len(texts), self._batch_size)]
+        with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
+            per_chunk = pool.map(self._embed_texts, chunks)
+        return [vec for chunk_vecs in per_chunk for vec in chunk_vecs]
+
+
+class EmbeddingDimensionMismatchError(ValueError):
+    """Vectors whose dimension differs from the index (or configuration) they are meant for."""
+
+
+def index_vector_dimension(client: Any, index: str, field: str = "embedding") -> int | None:
+    """The ``knn_vector`` dimension of ``field`` in ``index``'s mapping, or None when the mapping has none."""
+    for body in client.indices.get_mapping(index=index).values():
+        dimension = body.get("mappings", {}).get("properties", {}).get(field, {}).get("dimension")
+        if dimension:
+            return int(dimension)
+    return None
+
+
+def ensure_vector_dimensions(vectors: list[list[float]], index_dimension: int, *, index: str) -> None:
+    """Refuse to write ``vectors`` into ``index`` unless every one has the index's dimension."""
+    wrong = {len(v) for v in vectors if len(v) != index_dimension}
+    if wrong:
+        raise EmbeddingDimensionMismatchError(
+            f"Refusing to write {sorted(wrong)}-dimension vectors to index {index!r}, which stores "
+            f"{index_dimension}-dimension vectors. The embedding model or COA_EMBED_DIMENSIONS changed since the "
+            "index was built: re-embed the namespace into new indices (scripts/onprem/reembed.py) and swap the "
+            "alias, or restore the previous embedding settings."
+        )
 
 
 def make_llama_index_embedding(
