@@ -69,6 +69,10 @@ dependencies = [
     "pyparsing>=3.3.2",
 ]
 
+[project.optional-dependencies]
+# COA_PLATFORM=onprem: OpenAICompatLLMClient talks to a LiteLLM gateway (imported lazily).
+onprem = ["openai>=1.60"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
