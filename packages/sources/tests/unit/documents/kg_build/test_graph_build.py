@@ -1855,6 +1855,29 @@ class TestGraphRAGConfig:
     @patch("graphrag_toolkit.lexical_graph.storage.GraphStoreFactory")
     @patch("graphrag_toolkit.lexical_graph.LexicalGraphIndex")
     @patch("graphrag_toolkit.lexical_graph.GraphRAGConfig")
+    def test_onprem_uses_neo4j_and_pgvector(self, _cfg, mock_idx_cls, mock_gsf, mock_vsf, _ckpt, monkeypatch, mod):
+        from coa_common import onprem_lexical
+
+        _setup_graphrag_mocks(mock_gsf, mock_vsf, mock_idx_cls)
+        monkeypatch.setenv("COA_PLATFORM", "onprem")
+        monkeypatch.delenv("NEPTUNE_ENDPOINT")
+        monkeypatch.delenv("OPENSEARCH_ENDPOINT")
+        monkeypatch.setenv("COA_CYPHER_URI", "bolt://neo4j:7687")
+        monkeypatch.setenv("COA_CYPHER_PASSWORD", "secret")
+        monkeypatch.setenv("COA_PGVECTOR_URI", "postgresql://pg:5432/coa?sslmode=disable")
+        monkeypatch.setattr(onprem_lexical, "register_graphrag_factories", lambda: None)
+
+        graph_uri, vector_uri = mod._setup_graphrag("tenant-x")
+
+        assert graph_uri == "onprem+bolt://neo4j:7687"
+        assert vector_uri == "onprem+postgresql://pg:5432/coa?sslmode=disable"
+        assert "secret" not in graph_uri + vector_uri
+
+    @patch("graphrag_toolkit.lexical_graph.indexing.build.Checkpoint")
+    @patch("graphrag_toolkit.lexical_graph.storage.VectorStoreFactory")
+    @patch("graphrag_toolkit.lexical_graph.storage.GraphStoreFactory")
+    @patch("graphrag_toolkit.lexical_graph.LexicalGraphIndex")
+    @patch("graphrag_toolkit.lexical_graph.GraphRAGConfig")
     def test_extraction_llm_is_json_with_max_tokens(
         self, _cfg, mock_idx_cls, mock_gsf, mock_vsf, _ckpt, monkeypatch, mod
     ):

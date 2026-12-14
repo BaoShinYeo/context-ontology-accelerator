@@ -3,11 +3,14 @@
 
 """Storage abstractions for the Ontology Workbench.
 
-Two pluggable backends:
+Pluggable backends:
 
   - ``na_only``         (Neptune Analytics for BOTH graph and vectors)
   - ``opensearch_neptune`` (OpenSearch Serverless for vectors, Neptune DB
     for the graph). **This is the default.**
+  - ``onprem``          (Fuseki graph + self-hosted OpenSearch vectors), the
+    default when ``COA_PLATFORM=onprem``
+  - ``onprem_neo4j``    (Neo4j for both)
 
 Select via the ``WORKBENCH_BACKEND`` environment variable. See
 ``app.stores.factory`` for construction.

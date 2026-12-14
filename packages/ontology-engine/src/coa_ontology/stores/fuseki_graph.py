@@ -15,7 +15,8 @@ nor ``GRAPH`` sees nothing on Fuseki unless the dataset is TDB2 with
 from __future__ import annotations
 
 from coa_ontology.stores.neptune_db_graph import NeptuneDBGraphStore
-from coa_ontology.stores.sparql_endpoint import SparqlEndpointClient, default_client
+from coa_ontology.stores import sparql_endpoint
+from coa_ontology.stores.sparql_endpoint import SparqlEndpointClient
 
 
 class FusekiGraphStore(NeptuneDBGraphStore):

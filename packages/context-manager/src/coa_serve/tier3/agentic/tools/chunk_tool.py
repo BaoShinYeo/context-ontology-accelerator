@@ -45,8 +45,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import structlog
+from coa_common.platform import is_onprem
 from coa_common.run_visibility import cypher_predicate
 
+from ....lexical.onprem import portable_node_ids
 from ...vector_retriever import ChunkResult
 from ..templates import (
     CHUNK_WINDOW_EXPANSION,
@@ -181,6 +183,8 @@ class ChunkExpansionTool:
     async def _run_cypher(self, cypher: str, params: dict) -> list[dict]:
         """Execute openCypher on the toolkit store under the query timeout."""
         store = await self._ensure_store()
+        if is_onprem():
+            cypher = portable_node_ids(cypher, store)
         loop = asyncio.get_running_loop()
         fut = loop.run_in_executor(_EXECUTOR, lambda: store.execute_query_with_retry(cypher, params))
         rows = await asyncio.wait_for(asyncio.shield(fut), timeout=self._query_timeout_s)

@@ -107,6 +107,7 @@ import structlog
 from botocore.exceptions import ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from botocore.parsers import ResponseParserError
+from coa_common import onprem_lexical
 from coa_common.config import resolve_region
 from coa_common.constants import (
     CANCELLATION_STATE_NONE,
@@ -141,6 +142,7 @@ from coa_common.dao import DynamoDBDAO
 from coa_common.embeddings import make_llama_index_embedding
 from coa_common.language_tags import describe_language, needs_language_instruction
 from coa_common.logging import setup_logging
+from coa_common.platform import is_onprem
 from coa_common.s3 import get_s3_client, list_objects, read_file_bytes
 from coa_control_plane_server.models.source_status import SourceStatus
 
@@ -1571,13 +1573,17 @@ def _setup_graphrag(tenant_id: str):
     if USE_BATCH_INFERENCE:
         GraphRAGConfig.extraction_batch_size = EXTRACTION_BATCH_SIZE
 
-    neptune_endpoint = _require_env("NEPTUNE_ENDPOINT")
-    opensearch_endpoint = _require_env("OPENSEARCH_ENDPOINT")
+    if is_onprem():
+        graph_store_uri = onprem_lexical.graph_store_uri()
+        vector_store_uri = onprem_lexical.vector_store_uri()
+    else:
+        neptune_endpoint = _require_env("NEPTUNE_ENDPOINT")
+        opensearch_endpoint = _require_env("OPENSEARCH_ENDPOINT")
 
-    neptune_host = neptune_endpoint.replace("wss://", "").replace("https://", "").rstrip("/")
-    opensearch_host = opensearch_endpoint.replace("https://", "").replace("http://", "").rstrip("/")
-    graph_store_uri = f"neptune-db://{neptune_host}:8182"
-    vector_store_uri = f"aoss://{opensearch_host}:443"
+        neptune_host = neptune_endpoint.replace("wss://", "").replace("https://", "").rstrip("/")
+        opensearch_host = opensearch_endpoint.replace("https://", "").replace("http://", "").rstrip("/")
+        graph_store_uri = f"neptune-db://{neptune_host}:8182"
+        vector_store_uri = f"aoss://{opensearch_host}:443"
 
     logger.info(
         "GraphRAG config",
