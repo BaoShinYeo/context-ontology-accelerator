@@ -21,6 +21,7 @@ dependencies = [
 # On-prem profile: coa_sources.http_app serves the API Lambda over HTTP.
 onprem = [
     "coa-common[onprem]",
+    "coa-control-plane[onprem]",
     "neo4j>=5.20",
     "psycopg2-binary>=2.9",
     "pgvector>=0.3",
@@ -62,5 +63,6 @@ markers = [
 pythonpath = ["."]
 
 [tool.uv.sources]
+coa-control-plane = { workspace = true }
 coa-common = { workspace = true }
 coa-control-plane-server = { workspace = true }

@@ -1,0 +1,84 @@
+# Small seeded PostgreSQL database for the on-prem smoke test
+# (scripts/onprem/smoke-test.sh). Throwaway credentials; dev clusters only.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coa-demo-db-init
+  labels: { app.kubernetes.io/name: coa-demo-db }
+data:
+  01-seed.sql: |
+    CREATE SCHEMA sales;
+    CREATE TABLE sales.customers (
+      customer_id integer PRIMARY KEY,
+      name        text NOT NULL,
+      country     text NOT NULL,
+      signup_date date NOT NULL
+    );
+    COMMENT ON TABLE sales.customers IS 'Customers who placed at least one order';
+    CREATE TABLE sales.orders (
+      order_id    integer PRIMARY KEY,
+      customer_id integer NOT NULL REFERENCES sales.customers (customer_id),
+      order_date  date NOT NULL,
+      amount_usd  numeric(10, 2) NOT NULL,
+      status      text NOT NULL
+    );
+    COMMENT ON TABLE sales.orders IS 'One row per customer order';
+    INSERT INTO sales.customers VALUES
+      (1, 'Acme Pte Ltd', 'SG', '2025-01-15'),
+      (2, 'Globex GmbH', 'DE', '2025-03-02'),
+      (3, 'Initech Inc', 'US', '2025-06-20'),
+      (4, 'Umbrella KK', 'JP', '2025-09-11');
+    INSERT INTO sales.orders VALUES
+      (101, 1, '2026-01-05', 1200.00, 'SHIPPED'),
+      (102, 1, '2026-02-11',  340.50, 'SHIPPED'),
+      (103, 2, '2026-02-14', 9800.00, 'PENDING'),
+      (104, 3, '2026-03-01',  150.25, 'CANCELLED'),
+      (105, 4, '2026-03-09', 4300.00, 'SHIPPED'),
+      (106, 2, '2026-04-22',  780.00, 'SHIPPED');
+    CREATE ROLE coa_reader LOGIN PASSWORD 'demo-reader-password';
+    GRANT USAGE ON SCHEMA sales TO coa_reader;
+    GRANT SELECT ON ALL TABLES IN SCHEMA sales TO coa_reader;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coa-demo-db
+  labels: { app.kubernetes.io/name: coa-demo-db }
+spec:
+  selector: { app.kubernetes.io/name: coa-demo-db }
+  ports:
+    - { name: postgres, port: 5432, targetPort: 5432 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coa-demo-db
+  labels: { app.kubernetes.io/name: coa-demo-db }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: coa-demo-db }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: coa-demo-db }
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:17-alpine
+          env:
+            - { name: POSTGRES_DB, value: demo }
+            - { name: POSTGRES_USER, value: demo }
+            - { name: POSTGRES_PASSWORD, value: demo-admin-password }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: { command: [pg_isready, -U, demo, -d, demo] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: init
+          configMap: { name: coa-demo-db-init }

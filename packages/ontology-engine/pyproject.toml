@@ -42,6 +42,7 @@ demo = [
 # The SPARQL store (Fuseki) needs only httpx.
 onprem = [
     "coa-common[onprem]",
+    "coa-control-plane[onprem]",
     "neo4j>=5.20",
 ]
 
@@ -85,5 +86,6 @@ omit = [
 ]
 
 [tool.uv.sources]
+coa-control-plane = { workspace = true }
 coa-common = { workspace = true }
 coa-control-plane-server = { workspace = true }

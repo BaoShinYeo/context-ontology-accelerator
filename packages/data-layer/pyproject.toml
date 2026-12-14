@@ -12,7 +12,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # On-prem profile: coa_data_layer.http_app serves the API Lambda over HTTP.
-onprem = ["coa-common[onprem]"]
+onprem = ["coa-common[onprem]", "coa-control-plane[onprem]"]
 
 [build-system]
 requires = ["hatchling"]
@@ -28,4 +28,5 @@ markers = [
 ]
 
 [tool.uv.sources]
+coa-control-plane = { workspace = true }
 coa-common = { workspace = true }
