@@ -42,6 +42,14 @@ from coa_common.dao.factory import build_dao
 from coa_common.language_tags import LanguageTagError, canonicalize_language_tag, effective_namespace_language
 from coa_common.logging import setup_logging
 from coa_common.message_bus import get_message_bus
+from coa_common.platform import is_onprem
+from coa_common.workflow_starter import (
+    DOC_INGESTION_PIPELINE,
+    WorkflowAlreadyStartedError,
+    WorkflowNotFoundError,
+    WorkflowStarter,
+    get_workflow_starter,
+)
 
 setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
 logger = structlog.get_logger(__name__)
@@ -50,7 +58,8 @@ sfn_client = boto3.client("stepfunctions")
 ddb_client = boto3.client("dynamodb")
 sqs_client = boto3.client("sqs")
 
-_STATE_MACHINE_ARN = os.environ["STATE_MACHINE_ARN"]
+# On-prem the pipeline is a Temporal workflow addressed by its type name, not an ARN.
+_STATE_MACHINE_ARN = os.environ.get("STATE_MACHINE_ARN", "") if is_onprem() else os.environ["STATE_MACHINE_ARN"]
 _SOURCES_TABLE = os.environ["SOURCES_TABLE"]
 _BEDROCK_MODEL_ARN = os.environ.get("BEDROCK_MODEL_ARN", "")
 _NAMESPACES_TABLE = os.environ.get("NAMESPACES_TABLE", "")
@@ -69,6 +78,7 @@ _SEMAPHORE_KEY = {
 }
 
 _semaphore_table = None
+_workflow_starter: WorkflowStarter | None = None
 
 # A slot is taken before StartExecution, so its execution briefly does not exist.
 # Reconciliation releases such a slot only after this age, well past the
@@ -164,6 +174,10 @@ def _adopt_legacy_run(body: dict, message_id: str) -> tuple[str, int] | None:
     with this same run, on redelivery). A source that has moved on since the
     message was queued has superseded it, and the message is dropped.
     """
+    if is_onprem():
+        # Messages without a run predate the run fence; an on-prem deployment never queued one.
+        logger.warning("legacy_message_dropped", reason="no run_id on onprem", message_id=message_id)
+        return None
     candidate = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{body['namespace_id']}:{body['doc_source_id']}:{message_id}"))
     try:
         ddb_client.update_item(
@@ -240,6 +254,8 @@ def _register_execution(body: dict, run_id: str, generation: int, execution_arn:
     Returns False when the source no longer owns this run (superseded, stopped or
     deleted); other errors propagate so SQS retries the message.
     """
+    if is_onprem():
+        return _register_execution_dao(body, run_id, generation, execution_arn)
     try:
         ddb_client.update_item(
             TableName=_SOURCES_TABLE,
@@ -261,12 +277,65 @@ def _register_execution(body: dict, run_id: str, generation: int, execution_arn:
     return True
 
 
+def _register_execution_dao(body: dict, run_id: str, generation: int, execution_arn: str) -> bool:
+    """:func:`_register_execution` through the platform DAO (plain values, not DynamoDB-typed ones)."""
+    try:
+        build_dao(_SOURCES_TABLE, region=resolve_region()).update(
+            {"PK": f"NS#{body['namespace_id']}", "SK": f"SRC#{body['doc_source_id']}"},
+            {"currentExecutionArn": execution_arn},
+            condition=RUN_FENCE_CONDITION,
+            condition_names=RUN_FENCE_NAMES,
+            condition_values={":run": run_id, ":generation": generation, ":none": CANCELLATION_STATE_NONE},
+            auto_timestamp=False,
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return False
+        raise
+    return True
+
+
+def _get_workflow_starter() -> WorkflowStarter:
+    """The on-prem (Temporal) starter for the ingestion pipeline."""
+    global _workflow_starter
+    if _workflow_starter is None:
+        _workflow_starter = get_workflow_starter(DOC_INGESTION_PIPELINE)
+    return _workflow_starter
+
+
+def _start_execution(execution_name: str, body: dict) -> str | None:
+    """Start the run's execution and return its ARN (workflow ID on-prem); None if the name exists."""
+    if is_onprem():
+        try:
+            return _get_workflow_starter().start(execution_name, body)
+        except WorkflowAlreadyStartedError:
+            return None
+    try:
+        execution_arn: str = sfn_client.start_execution(
+            stateMachineArn=_STATE_MACHINE_ARN,
+            name=execution_name,
+            input=json.dumps(body),
+        )["executionArn"]
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ExecutionAlreadyExists":
+            raise
+        return None
+    return execution_arn
+
+
 def _stop_superseded_execution(execution_arn: str, run_id: str, generation: int) -> None:
     """Stop an execution whose run lost the source before its ARN was registered.
 
     An execution that has already ended or never existed counts as stopped.
     Any other failure propagates, so SQS redelivers and the stop is retried.
     """
+    if is_onprem():
+        _get_workflow_starter().stop(
+            execution_arn,
+            error="RunSuperseded",
+            cause=f"Ingestion run {run_id} generation {generation} no longer owns its source",
+        )
+        return
     try:
         sfn_client.stop_execution(
             executionArn=execution_arn,
@@ -318,7 +387,12 @@ def _acquire_execution_slot(execution_name: str) -> Literal["acquired", "held", 
     the slot. The caller still retries ``StartExecution``: Standard workflows are
     idempotent for the same running name and input, which closes the crash window
     between this update and the API call.
+
+    On-prem there is no semaphore: the worker's activity concurrency bounds the
+    running ingestions, so every run is admitted.
     """
+    if is_onprem():
+        return "acquired"
     table = _get_semaphore_table()
     active = DOC_INGESTION_ACTIVE_EXECUTIONS_ATTR
     capacity_available = Attr(active).not_exists() | Attr(active).size().lt(_MAX_ACTIVE_EXECUTIONS)
@@ -352,6 +426,8 @@ def _acquire_execution_slot(execution_name: str) -> Literal["acquired", "held", 
 
 def _release_execution_slot(execution_name: str) -> bool:
     """Remove a slot acquired by this invocation; duplicate release is a no-op."""
+    if is_onprem():
+        return False
     table = _get_semaphore_table()
     active = DOC_INGESTION_ACTIVE_EXECUTIONS_ATTR
     try:
@@ -371,6 +447,8 @@ def _release_execution_slot(execution_name: str) -> bool:
 
 def _execution_arn(execution_name: str) -> str:
     """Build the execution ARN corresponding to this unqualified state machine."""
+    if is_onprem():
+        return _get_workflow_starter().execution_id(execution_name)
     execution_prefix = _STATE_MACHINE_ARN.replace(":stateMachine:", ":execution:", 1)
     return f"{execution_prefix}:{execution_name}"
 
@@ -389,6 +467,12 @@ def _execution_has_ended(execution_name: str) -> bool:
     another delivery, finding it held, started the execution -- from releasing
     the slot out from under a running execution and admitting one over the cap.
     """
+    if is_onprem():
+        try:
+            status = _get_workflow_starter().status(_execution_arn(execution_name))
+        except (WorkflowNotFoundError, ClientError):
+            return False
+        return status in _TERMINAL_EXECUTION_STATUSES
     try:
         status = sfn_client.describe_execution(executionArn=_execution_arn(execution_name)).get("status")
     except ClientError:
@@ -554,15 +638,10 @@ def handler(event: dict, context: object) -> None:
                 message_id=message_id,
                 execution_name=execution_name,
             )
-            try:
-                execution_arn = sfn_client.start_execution(
-                    stateMachineArn=_STATE_MACHINE_ARN,
-                    name=execution_name,
-                    input=json.dumps(body),
-                )["executionArn"]
-            except ClientError as exc:
-                if exc.response.get("Error", {}).get("Code") != "ExecutionAlreadyExists":
-                    raise
+            started_arn = _start_execution(execution_name, body)
+            if started_arn is not None:
+                execution_arn = started_arn
+            else:
                 # Redelivery or concurrent sibling: reuse the ARN; release a
                 # freshly acquired slot only if that execution has already ended
                 # (see _execution_has_ended).
