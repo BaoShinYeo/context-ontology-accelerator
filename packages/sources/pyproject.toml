@@ -21,11 +21,16 @@ dependencies = [
 # On-prem profile: coa_sources.http_app serves the API Lambda over HTTP.
 onprem = [
     "coa-common[onprem]",
-    "coa-control-plane[onprem]",
     "neo4j>=5.20",
     "psycopg2-binary>=2.9",
     "pgvector>=0.3",
     "trino>=0.333",
+]
+# The sources API image (coa_sources.http_app runs the control-plane authorizer
+# in-process). Not in `onprem`, which the batch-task images install with pip.
+onprem-api = [
+    "coa-sources[onprem]",
+    "coa-control-plane[onprem]",
 ]
 
 # deptry (ci/deptry.yml). Imported inside the code for one image or Lambda bundle, and installed

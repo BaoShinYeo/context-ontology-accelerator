@@ -59,7 +59,7 @@ recipe() {
   case "$1" in
     coa-context-manager) echo "$py|PACKAGE=coa-mcp" ;;  # serve + MCP in one image
     coa-control-plane)   echo "$py|PACKAGE=coa-control-plane|APP_MODULE=coa_control_plane.http_app:app" ;;
-    coa-sources)         echo "$py|PACKAGE=coa-sources|APP_MODULE=coa_sources.http_app:app" ;;
+    coa-sources)         echo "$py|PACKAGE=coa-sources|APP_MODULE=coa_sources.http_app:app|UV_EXTRAS=onprem-api" ;;
     coa-metric-service)  echo "$py|PACKAGE=coa-metrics|APP_MODULE=coa_metrics.http_app:app" ;;
     coa-data-layer)      echo "$py|PACKAGE=coa-data-layer|APP_MODULE=coa_data_layer.http_app:app" ;;
     coa-ontology-engine) echo "$py|PACKAGE=coa-ontology|APP_MODULE=coa_ontology.main:app|PORT=8001|EXTRA_APT_PACKAGES=default-jre-headless" ;;

@@ -1234,6 +1234,13 @@ dependencies = [
 [package.optional-dependencies]
 onprem = [
     { name = "coa-common", extra = ["onprem"] },
+    { name = "neo4j" },
+    { name = "pgvector" },
+    { name = "psycopg2-binary" },
+    { name = "trino" },
+]
+onprem-api = [
+    { name = "coa-common", extra = ["onprem"] },
     { name = "coa-control-plane", extra = ["onprem"] },
     { name = "neo4j" },
     { name = "pgvector" },
@@ -1255,8 +1262,9 @@ requires-dist = [
     { name = "certifi", specifier = ">=2026.10.19" },
     { name = "coa-common", editable = "libs/common" },
     { name = "coa-common", extras = ["onprem"], marker = "extra == 'onprem'", editable = "libs/common" },
-    { name = "coa-control-plane", extras = ["onprem"], marker = "extra == 'onprem'", editable = "packages/control-plane" },
+    { name = "coa-control-plane", extras = ["onprem"], marker = "extra == 'onprem-api'", editable = "packages/control-plane" },
     { name = "coa-control-plane-server", editable = "smithy-generated/control-plane-python-server" },
+    { name = "coa-sources", extras = ["onprem"], marker = "extra == 'onprem-api'" },
     { name = "neo4j", marker = "extra == 'onprem'", specifier = ">=5.20" },
     { name = "pgvector", marker = "extra == 'onprem'", specifier = ">=0.3" },
     { name = "psycopg2-binary", marker = "extra == 'onprem'", specifier = ">=2.9" },
@@ -1265,7 +1273,7 @@ requires-dist = [
     { name = "structlog", specifier = ">=25.5.0" },
     { name = "trino", marker = "extra == 'onprem'", specifier = ">=0.333" },
 ]
-provides-extras = ["onprem"]
+provides-extras = ["onprem", "onprem-api"]
 
 [package.metadata.requires-dev]
 integ = [

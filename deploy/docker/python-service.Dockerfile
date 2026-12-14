@@ -12,8 +12,8 @@
 #     -t coa-control-plane:dev .
 #
 # PACKAGE is the uv workspace member (pyproject `name`); its locked dependency
-# closure from uv.lock, with its `onprem` extra, is installed non-editable into
-# /opt/venv, so every member built here must declare that extra. APP_MODULE is
+# closure from uv.lock, with the UV_EXTRAS extras (default `onprem`), is installed
+# non-editable into /opt/venv, so every member built here must declare them. APP_MODULE is
 # the default `uvicorn` target; workers override the command in the chart.
 # Behind a TLS-intercepting proxy pass its CA bundle as a build secret:
 #   --secret id=extra_ca,src=/path/to/proxy-ca.pem
@@ -26,6 +26,8 @@ FROM ${UV_IMAGE} AS uv
 FROM ${PYTHON_IMAGE} AS build
 ARG PACKAGE
 ARG APP_MODULE=""
+# Space-separated extras of PACKAGE to install.
+ARG UV_EXTRAS="onprem"
 RUN test -n "${PACKAGE}" || { echo "build arg PACKAGE is required" >&2; exit 1; }
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy \
@@ -41,7 +43,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem; \
       export SSL_CERT_FILE=/tmp/ca.pem; \
     fi; \
-    uv sync --frozen --no-dev --no-editable --package "${PACKAGE}" --extra onprem && \
+    uv sync --frozen --no-dev --no-editable --package "${PACKAGE}" $(for e in ${UV_EXTRAS}; do printf -- '--extra %s ' "$e"; done) && \
     if [ -n "${APP_MODULE}" ] && ! /opt/venv/bin/python -c "import uvicorn" 2>/dev/null; then \
       echo "WARNING: ${PACKAGE} does not depend on uvicorn; installing it outside uv.lock" >&2; \
       uv pip install --python /opt/venv/bin/python "uvicorn>=0.32"; \
