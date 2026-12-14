@@ -39,7 +39,7 @@ env:
   AWS_REGION: us-east-1
   AWS_ENDPOINT_URL_S3: 'http://coa-foundation-seaweedfs-s3.{{ include "coa.fns" . }}.svc:8333'
   # Host the browser uses for presigned URLs (uploads/downloads from the web app).
-  COA_S3_PUBLIC_ENDPOINT_URL: "http://s3.coa.localhost:8080"
+  COA_S3_PUBLIC_ENDPOINT_URL: '{{ .Values.routing.scheme }}://s3.{{ .Values.routing.host }}{{ include "coa.publicPort" . }}'
   COA_S3_ADDRESSING_STYLE: path
   COA_OPENBAO_ADDR: 'http://coa-foundation-openbao.{{ include "coa.fns" . }}.svc:8200'
   COA_OPENBAO_K8S_ROLE: coa
@@ -70,7 +70,7 @@ env:
   COA_TEMPORAL_TASK_QUEUE: coa-main
   COA_OPENMETADATA_URL: 'http://openmetadata.{{ include "coa.fns" . }}.svc:8585/api'
   # Must equal the `iss` claim of the tokens Keycloak issues (its public URL).
-  COA_OIDC_ISSUER: "http://keycloak.coa.localhost:8080/realms/coa"
+  COA_OIDC_ISSUER: '{{ .Values.routing.scheme }}://keycloak.{{ .Values.routing.host }}{{ include "coa.publicPort" . }}/realms/{{ .Values.keycloak.realm.name }}'
   COA_OIDC_AUDIENCE: coa
   COA_SERVE_URL: 'http://{{ include "coa.fullname" . }}-context-manager:8080'
   COA_ONTOLOGY_ENGINE_URL: 'http://{{ include "coa.fullname" . }}-ontology-engine:8001'
