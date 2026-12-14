@@ -182,6 +182,10 @@ config:
   EXTRACTION_NUM_WORKERS: "4"
   # ontology-engine stores/factory.py: Fuseki + OpenSearch (onprem_neo4j uses Neo4j).
   WORKBENCH_BACKEND: onprem
+  # Required at import by the DB-scan handlers; there is no DataZone on onprem
+  # (the metadata store is the no-op client), so the value is never used.
+  SMUS_DOMAIN_ID: none
+  DATAZONE_DOMAIN_ID: none
   CATALOG_SOURCE: openmetadata
   ALLOW_NO_GUARDRAIL: "false"
 

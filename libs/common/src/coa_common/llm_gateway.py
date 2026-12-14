@@ -166,13 +166,14 @@ class GatewaySettings:
 
     def client_kwargs(self, *, timeout_s: float | None = None, max_retries: int | None = None) -> dict[str, Any]:
         """Constructor kwargs shared by ``openai.OpenAI`` and ``openai.AsyncOpenAI``; overrides win over env."""
-        import httpx
+        # The SDK's own Timeout: openai 3.x moved off httpx and rejects httpx.Timeout.
+        from openai import Timeout
 
         return {
             # The SDK refuses an empty key; a keyless gateway ignores whatever is sent.
             "api_key": self.api_key or "unused",
             "base_url": self.base_url,
-            "timeout": httpx.Timeout(timeout_s or self.timeout_s, connect=self.connect_timeout_s),
+            "timeout": Timeout(timeout_s or self.timeout_s, connect=self.connect_timeout_s),
             "max_retries": self.max_retries if max_retries is None else max_retries,
         }
 
