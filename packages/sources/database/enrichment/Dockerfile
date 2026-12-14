@@ -6,6 +6,10 @@
 # mostly unfixed upstream), digest resolved from the tag on 2026-10-13.
 FROM --platform=linux/amd64 public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:fe18d1ee02440b6480eb4a045be052e9aeaf9bf5029368f09d3425ddab2bfa0a
 
+# `onprem` installs coa-common's and coa-sources' onprem extras (COA_PLATFORM=onprem
+# images, scripts/onprem/build-images.sh). Empty for the AWS image.
+ARG COA_EXTRAS=""
+
 WORKDIR /app
 
 # Apply AL2023 security updates on top of the pinned base. Runs as numeric UID 1000, so no useradd.
@@ -23,7 +27,7 @@ RUN dnf upgrade -y --releasever=latest && \
 
 # Install shared common library
 COPY libs/common/ /tmp/common/
-RUN pip install --no-cache-dir /tmp/common/ && rm -rf /tmp/common/
+RUN pip install --no-cache-dir "/tmp/common/${COA_EXTRAS:+[$COA_EXTRAS]}" && rm -rf /tmp/common/
 
 # Install smithy-generated models
 COPY smithy-generated/control-plane-python-server/ /tmp/server/
@@ -36,7 +40,7 @@ RUN pip install --no-cache-dir /tmp/server/ && rm -rf /tmp/server/
 # no-op exit 0 if it is absent, so this stays safe.
 # pip is NOT upgraded: installs run on the python3.12-pip RPM; see scripts/pip_sbom_check.py for why.
 COPY packages/sources/ /tmp/sources/
-RUN pip install --no-cache-dir /tmp/sources/ && rm -rf /tmp/sources/ && \
+RUN pip install --no-cache-dir "/tmp/sources/${COA_EXTRAS:+[$COA_EXTRAS]}" && rm -rf /tmp/sources/ && \
     pip install --no-cache-dir --upgrade "setuptools>=84.2.1" && \
     pip uninstall -y msgpack
 

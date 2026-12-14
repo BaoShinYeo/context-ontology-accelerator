@@ -17,6 +17,8 @@
 #                    values-minimal.yaml, one k3d node, and builds the app
 #                    Secret from the foundation's generated credentials
 #   K3D_AGENTS       k3d agent nodes (default: 2; 0 with PROFILE=minimal)
+#   FLANNEL_BACKEND  k3s flannel backend (default: vxlan). Use host-gw where the
+#                    kernel has no vxlan support ("failed to create vxlan device")
 #   SKIP_FOUNDATION=1 / SKIP_BUILD=1 / SKIP_APP=1   skip a step
 #   IMAGES           subset of images to build (see build-images.sh)
 #   EXTRA_CA_CERT    proxy CA bundle (Zscaler etc.): trusted by image builds and
@@ -67,6 +69,9 @@ else
   # enough for image pulls through a TLS-intercepting proxy.
   if [[ -n "${EXTRA_CA_CERT:-}" ]]; then
     ca_args=(--volume "$(cd "$(dirname "$EXTRA_CA_CERT")" && pwd)/$(basename "$EXTRA_CA_CERT"):/etc/ssl/certs/coa-extra-ca.pem@all")
+  fi
+  if [[ -n "${FLANNEL_BACKEND:-}" ]]; then
+    ca_args+=(--k3s-arg "--flannel-backend=$FLANNEL_BACKEND@server:*")
   fi
   k3d cluster create "$CLUSTER" --config "$cfg" ${ca_args[@]+"${ca_args[@]}"}
 fi

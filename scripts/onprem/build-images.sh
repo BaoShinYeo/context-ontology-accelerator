@@ -66,9 +66,9 @@ recipe() {
     coa-workflows)       echo "$py|PACKAGE=$WORKFLOWS_PACKAGE" ;;
     coa-vkg)             echo "docker|packages/vkg/Dockerfile|packages/vkg" ;;
     coa-web-app)         echo "docker|deploy/docker/web-app.Dockerfile|." ;;
-    coa-enrichment)      echo "docker|packages/sources/database/enrichment/Dockerfile|." ;;
-    coa-doc-preprocessing) echo "docker|packages/sources/documents/preprocessing/Dockerfile|." ;;
-    coa-kg-build)        echo "docker|packages/sources/documents/kg-build/Dockerfile|." ;;
+    coa-enrichment)      echo "docker|packages/sources/database/enrichment/Dockerfile|.|COA_EXTRAS=onprem" ;;
+    coa-doc-preprocessing) echo "docker|packages/sources/documents/preprocessing/Dockerfile|.|COA_EXTRAS=onprem" ;;
+    coa-kg-build)        echo "docker|packages/sources/documents/kg-build/Dockerfile|.|COA_EXTRAS=onprem" ;;
     *) return 1 ;;
   esac
 }
