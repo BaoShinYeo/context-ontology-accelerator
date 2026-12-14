@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # On-prem profile: coa_mcp.http_app serves MCP behind the OIDC token check.
-onprem = ["coa-common[onprem]"]
+onprem = ["coa-common[onprem]", "coa-serve[onprem]"]
 
 [build-system]
 requires = ["hatchling"]

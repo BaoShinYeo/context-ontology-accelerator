@@ -27,7 +27,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # On-prem profile: coa_metrics.http_app serves the API Lambda over HTTP.
-onprem = ["coa-common[onprem]"]
+onprem = ["coa-common[onprem]", "coa-serve[onprem]"]
 
 [build-system]
 requires = ["hatchling"]
