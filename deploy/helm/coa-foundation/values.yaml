@@ -17,6 +17,9 @@ customResources:
 cnpg:
   enabled: true
   fullnameOverride: coa-cnpg
+  # The operator finds its own Deployment by app.kubernetes.io/name=cloudnative-pg;
+  # the `cnpg` alias would otherwise change that label and the operator exits.
+  nameOverride: cloudnative-pg
   config:
     clusterWide: false
   monitoring:

@@ -96,8 +96,12 @@ if [[ "${SKIP_FOUNDATION:-0}" != 1 ]]; then
   [[ -n "${FOUNDATION_VALUES:-}" ]] && fvals+=(-f "$FOUNDATION_VALUES")
   if ! helm status coa-foundation -n "$NAMESPACE" >/dev/null 2>&1; then
     log "installing coa-foundation, pass 1 of 2 (operators, no custom resources)"
+    # No --wait: Temporal, Keycloak and LiteLLM need the Postgres cluster pass 2 creates.
     helm install coa-foundation "$FOUNDATION_CHART" -n "$NAMESPACE" \
-      ${fvals[@]+"${fvals[@]}"} --set customResources.enabled=false --wait --timeout "$HELM_TIMEOUT"
+      ${fvals[@]+"${fvals[@]}"} --set customResources.enabled=false --timeout "$HELM_TIMEOUT"
+    for op in coa-cnpg rabbitmq-cluster-operator; do
+      kubectl -n "$NAMESPACE" rollout status "deployment/$op" --timeout="$HELM_TIMEOUT"
+    done
   fi
   log "installing coa-foundation (custom resources)"
   helm upgrade coa-foundation "$FOUNDATION_CHART" -n "$NAMESPACE" \

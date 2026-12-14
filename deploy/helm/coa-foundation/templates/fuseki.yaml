@@ -54,11 +54,32 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 9008
-        runAsGroup: 9008
+        # The image's /fuseki-base is writable by the root group only (OpenShift
+        # style); fsGroup keeps the data volume writable as well.
+        runAsGroup: 0
         fsGroup: 9008
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      {{- if $f.assembler }}
+      # The image's entrypoint edits configuration/*.ttl in place (sed -i), which
+      # a ConfigMap mount refuses, so it gets a writable copy.
+      initContainers:
+        - name: config
+          image: "{{ $f.image.repository }}:{{ $f.image.tag }}"
+          imagePullPolicy: {{ $f.image.pullPolicy }}
+          command: [sh, -c, "cp /config/assembler.ttl /configuration/assembler.ttl"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: configuration
+              mountPath: /configuration
+      {{- end }}
       containers:
         - name: fuseki
           image: "{{ $f.image.repository }}:{{ $f.image.tag }}"
@@ -98,9 +119,8 @@ spec:
             - name: data
               mountPath: /fuseki-base/databases
             {{- if $f.assembler }}
-            - name: config
-              mountPath: /fuseki-base/configuration/assembler.ttl
-              subPath: assembler.ttl
+            - name: configuration
+              mountPath: /fuseki-base/configuration
             {{- end }}
       {{- with $f.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
@@ -113,6 +133,8 @@ spec:
         - name: config
           configMap:
             name: coa-fuseki
+        - name: configuration
+          emptyDir: {}
       {{- end }}
   volumeClaimTemplates:
     - metadata:
