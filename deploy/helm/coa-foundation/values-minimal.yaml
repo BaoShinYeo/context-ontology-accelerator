@@ -305,6 +305,11 @@ trino:
       requests: {cpu: 100m, memory: 1Gi}
       limits: {memory: 1Gi}
 
+trinoPolicy:
+  # `coa` is the services' Trino user (COA_TRINO_USER): source registration
+  # creates and drops the per-source dynamic catalogs.
+  admins: [admin, coa]
+
 opa:
   resources:
     requests: {cpu: 20m, memory: 32Mi}
