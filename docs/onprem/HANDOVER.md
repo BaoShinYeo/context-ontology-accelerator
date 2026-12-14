@@ -25,7 +25,7 @@ The goal is to deploy the Context Ontology Accelerator on-prem on Kubernetes usi
 | `onprem/compute` | 3 | Deliverables committed, end-to-end unverified | 4 |
 | `onprem/workflows` | 3 | Partial (4 of 5 pipelines; run-cleanup is WIP) | 5 |
 | `onprem/ai-backends` | 4 | Partial (gateway, LLM client, embedder) | 3 |
-| `onprem/graph-stores` | 5 | Partial | 3 |
+| `onprem/graph-stores` | 5 | Done (context-manager suite run pending) | 4 |
 | `onprem/data-platform` | 6 | Partial | 3 |
 | `onprem/deploy` | 1 | Done | 4 |
 | `onprem/app-chart` | 7 | Deliverables committed, cluster run unverified | 4 |
@@ -157,19 +157,59 @@ Already in place from `4d1af53`:
 
 **factory.py wiring:** on onprem, build `OpenAICompatLLMClient()` instead of `BedrockLLMClient()` in `_build_default_clients`, and add `LLMClient` to the `.base` import.
 
-### onprem/graph-stores: partial
+### onprem/graph-stores: done (WIP-titled commits, full context-manager run pending)
 
 **Completed**
-- `4404b13` **Store choice:** Neo4j Community for the graph and pgvector for vectors. `graphrag-lexical-graph==3.21.0` ships a Neo4j graph store but no Apache AGE store.
-- `705faa6` **Fuseki backend:** a Jena Fuseki SPARQL backend for onprem, using `COA_SPARQL_QUERY_URL`, `COA_SPARQL_UPDATE_URL`, `COA_SPARQL_GSP_URL`, `COA_SPARQL_USERNAME` and `COA_SPARQL_PASSWORD`.
-- `8074beb` **WIP: Neo4j:** a Neo4j property-graph store and Cypher client, plus the onprem lexical store URIs (`coa_serve/lexical/onprem.py`, `coa_common/onprem_lexical.py`). This is unverified, and an uncommitted `fuseki_graph.py` edit was in progress.
+- `4404b13` **Store choice:** Neo4j Community (GPL-3.0; Python driver Apache-2.0) for the graph, and PostgreSQL with pgvector for vectors.
+  - `graphrag-lexical-graph==3.21.0` supports Neo4j `bolt`/`neo4j` URIs and PGVector `postgres://` URIs.
+  - It has no FalkorDB, Memgraph or AGE support. Its OpenSearch store only works with AWS OpenSearch Serverless (`aoss://`, SigV4).
+- `705faa6` **Fuseki backend:**
+  - `coa_common/sparql_endpoint.py` holds the env config and strips Neptune query hints.
+  - `SparqlEndpointClient` speaks SPARQL 1.1 query/update and the Graph Store Protocol, with basic auth.
+  - `FusekiGraphStore`, context-manager `SparqlGraphClient`, and the metric-graph `SparqlEndpointExecutor` (selected by `deployed.configured_executor()` on onprem).
+  - On onprem, `queryTimeout` hints are removed and Neptune's `/status` health check becomes `ASK {}`.
+- `8074beb` and `71e06a7` (WIP-titled), **property graph and factory:**
+  - `cypher_client.py` reads Neptune's `id(n)` as a `~id` property.
+  - `na_store` sends openCypher to Neo4j. `neptune.algo.vectors.*` becomes an `embedding` node property, and `vectors.topK` becomes an exact filtered `vector.similarity.cosine` scan, which needs Neo4j 5.18 or later.
+  - `Neo4jGraphStore` and `Neo4jVectorStore`.
+  - `coa_common/onprem_lexical.py` registers graphrag factories for `onprem+bolt://`, `onprem+neo4j://` and `onprem+postgresql://`, taking credentials from env so the logged URIs carry no secrets.
+  - `coa_serve/lexical/onprem.py` provides `onprem_graph_store_uri()`, `onprem_vector_store_uri()` and `portable_node_ids()`.
+  - The sources kg_build uses the onprem URIs.
+  - `stores/factory.py` adds an `onprem` backend (Fuseki + OpenSearch), auto-selected on onprem, and an `onprem_neo4j` backend. An explicit `WORKBENCH_BACKEND` still wins. One change on AWS too: a set-but-empty value now falls back to the default instead of raising.
+- **Tests:**
+  - Touched-file tests pass (104).
+  - Live integration tests against Fuseki and Neo4j pass.
+  - Last unit run: libs/common 3,910, ontology-engine 6,294 and sources 3,642 passed.
+  - **The full context-manager suite hung for more than 2 hours and was stopped.** It hasn't been re-run.
 
 **Remaining**
-- Finish and test the Neo4j store and the onprem selection in the ontology-engine stores factory.
-- Replace the Neptune-specific calls (`neptune.algo.*`, `vectors.topK*`, query hints, the S3 bulk loader) and list them.
-- Add integration tests against `secoresearch/fuseki` and `neo4j:5-community`, which are already pulled locally.
-- pgvector needs the extension available in the CloudNativePG cluster. The foundation chart has not been checked for this.
-- **Last unit run on this branch (2026-12-14 15:58):** libs/common 3,910 passed; ontology-engine 6,294 passed (3 skipped, 2 xfailed); sources 3,642 passed. **context-manager printed no result, which suggests a crash or a collection error.** Investigate with `cd packages/context-manager && uv run --no-sync pytest tests/unit -q -x`.
+- Reword or squash the two WIP commits.
+- Re-run the context-manager unit suite and find the hang: `cd packages/context-manager && uv run --frozen --no-sync pytest tests/unit -q -x --timeout=120`.
+- Add an onprem path to `sources/kg_build/graph_cleanup.py`, which still builds Neptune and OpenSearch Serverless URIs.
+- Add the Neo4j and pgvector drivers to `packages/sources/documents/kg-build/requirements.txt`.
+- **Neptune still used by:**
+  - metric-service `neptune_client.py`
+  - customer RDF_SPARQL sources (`sparql_config` only knows `store="neptune"`, and graph_verify probes Neptune)
+  - ontology-engine `inducer/unstructured/stores/na_lexical.py` and `ndb_lexical.py`
+  - the studio console's Cypher query against the lexical graph
+
+**Known issues**
+- With the hints removed, there's no server-side query timeout on onprem. Set `arq:queryTimeout` on the Fuseki dataset.
+- The Fuseki dataset needs `unionDefaultGraph true`, to match Neptune's default-graph behaviour.
+- pgvector hasn't been tested against a live database. graphrag defaults to `sslmode=require`, so add `?sslmode=disable` for a server without TLS.
+- **The CloudNativePG cluster in the foundation chart must have the pgvector extension. This hasn't been checked.**
+- The `id(v)` rewrite can't use an index.
+- `SparqlGraphClient` metrics are still labelled `"neptune"`.
+- Two metric-graph tests error on macOS because of `/tmp` vs `/private/tmp`.
+
+**New env vars:** `COA_PGVECTOR_URI`, `COA_PGVECTOR_USERNAME`, `COA_PGVECTOR_PASSWORD`, and optionally `COA_CYPHER_DATABASE`.
+
+**factory.py wiring:**
+- In `coa_serve/clients/factory.py`, use `SparqlGraphClient()` on onprem, otherwise `NeptuneGraphClient()`.
+- In `build_lexical_retriever`, use `onprem_graph_store_uri()` and `onprem_vector_store_uri()` on onprem, and skip its early return when the Neptune or OpenSearch endpoint is unset.
+- `tier3/agentic/factory.py` needs the same switch for `build_graph_tool` and `build_chunk_expansion_tool`.
+
+**How to test:** unit tests with `uv run --frozen --no-sync pytest tests/unit -q -n 8` in each package, after `uv pip install "neo4j>=5.20" "psycopg2-binary>=2.9" "pgvector>=0.3"` into the worktree venv. Integration tests need `secoresearch/fuseki` and `neo4j:5-community` containers plus the `COA_SPARQL_*` and `COA_CYPHER_*` env vars; see the agent's commands in the branch history.
 
 ### onprem/data-platform: partial
 
