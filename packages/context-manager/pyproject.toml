@@ -75,6 +75,9 @@ onprem = [
     "coa-common[onprem]",
     "psycopg[binary]>=3.2",
     "openai>=1.60",
+    "neo4j>=5.20",
+    "psycopg2-binary>=2.9",
+    "pgvector>=0.3",
 ]
 
 [build-system]

@@ -50,6 +50,7 @@ from coa_common.constants import (
 )
 from coa_common.label_language import LabelPreference
 from coa_common.opensearch import retry_call
+from coa_common.platform import is_onprem
 
 from coa_ontology import governed_visibility
 from coa_ontology.stores.base import GraphStore
@@ -235,7 +236,18 @@ def _with_oom_retry[T](op: str, fn: Callable[[], T]) -> T:
     )
 
 
+def _onprem_endpoint():
+    """The on-prem SPARQL endpoint client when ``COA_PLATFORM=onprem``, else ``None``."""
+    if not is_onprem():
+        return None
+    from coa_ontology.stores.sparql_endpoint import default_client
+
+    return default_client()
+
+
 def _sparql_query(query: str) -> dict:
+    if (endpoint := _onprem_endpoint()) is not None:
+        return endpoint.query(query)
     if not NDB_ENDPOINT:
         raise RuntimeError("NDB_ENDPOINT not set — configure your Neptune DB endpoint")
     import time as _t
@@ -275,6 +287,9 @@ def _sparql_update(update: str, *, retry_oom: bool = True) -> None:
     ``retry_oom=False`` sends it once, for a caller that must not retry (the designer's
     draft graph loads and drops, which run within a query's time budget).
     """
+    if (endpoint := _onprem_endpoint()) is not None:
+        endpoint.update(update)
+        return
     if not NDB_ENDPOINT:
         raise RuntimeError("NDB_ENDPOINT not set — configure your Neptune DB endpoint")
     import time as _t
@@ -323,6 +338,8 @@ def _gsp_post_turtle(graph_uri: str, turtle: str, *, retry_oom: bool = True) -> 
     value ``"default"`` writes to the default graph. ``retry_oom=False`` sends
     it once, as for ``_sparql_update``.
     """
+    if (endpoint := _onprem_endpoint()) is not None:
+        return endpoint.gsp_post(graph_uri, turtle)
     if not NDB_ENDPOINT:
         raise RuntimeError("NDB_ENDPOINT not set — configure your Neptune DB endpoint")
     import time as _t
@@ -373,6 +390,8 @@ def _gsp_get_turtle(graph_uri: str) -> str | None:
     Neptune signals the graph does not exist (404). Other status codes
     raise.
     """
+    if (endpoint := _onprem_endpoint()) is not None:
+        return endpoint.gsp_get(graph_uri)
     if not NDB_ENDPOINT:
         raise RuntimeError("NDB_ENDPOINT not set — configure your Neptune DB endpoint")
     import time as _t
@@ -624,6 +643,19 @@ class NeptuneDBGraphStore(GraphStore):
             NDB_ENDPOINT = endpoint
         self._namespace = namespace
 
+    # ── Transport ─────────────────────────────────────────────────────
+    def _query(self, query: str) -> dict:
+        return _sparql_query(query)
+
+    def _update(self, update: str) -> None:
+        _sparql_update(update)
+
+    def _gsp_post(self, graph_uri: str, turtle: str) -> dict:
+        return _gsp_post_turtle(graph_uri, turtle)
+
+    def _gsp_get(self, graph_uri: str) -> str | None:
+        return _gsp_get_turtle(graph_uri)
+
     # ── Graph URI helper ──────────────────────────────────────────────
     def _graph_for(self, ontology_uri: str) -> str:
         return _ontology_graph_uri(ontology_uri, self._namespace)
@@ -677,7 +709,7 @@ class NeptuneDBGraphStore(GraphStore):
           GRAPH {_iri(graph_uri)} {{ {iri} ?p ?o }}
         }}
         """
-        rows = _sparql_query(q)["results"]["bindings"]
+        rows = self._query(q)["results"]["bindings"]
         if not rows:
             return None
         out: dict[str, Any] = {"uri": uri, "id": uri, "domain_tags": [], "imports": []}
@@ -722,7 +754,7 @@ class NeptuneDBGraphStore(GraphStore):
         where = " ".join(
             [f"OPTIONAL {{ {_iri(uri)} {_iri(WB + k)} ?old_{k} }} ." for k in updates if k not in {"id", "uri"}]
         )
-        _sparql_update(f"""
+        self._update(f"""
         WITH {_iri(graph_uri)}
         DELETE {{ {" ".join(delete_parts)} }}
         INSERT {{ {" ".join(insert_parts)} }}
@@ -745,7 +777,7 @@ class NeptuneDBGraphStore(GraphStore):
         graph_uri = self._graph_for(uri)
         # Check first so we can report whether anything was actually there.
         existing = self.get_ontology_by_uri(uri)
-        _sparql_update(f"DROP SILENT GRAPH {_iri(graph_uri)}")
+        self._update(f"DROP SILENT GRAPH {_iri(graph_uri)}")
         return existing is not None
 
     # ── Schema elements ───────────────────────────────────────────────
@@ -974,7 +1006,7 @@ class NeptuneDBGraphStore(GraphStore):
         """
         update = f"INSERT DATA {{ GRAPH {_iri(graph_uri)} {{\n  " + "\n  ".join(triples) + "\n}}"
         try:
-            _sparql_update(update)
+            self._update(update)
         except (httpx.HTTPError, botocore.exceptions.BotoCoreError) as e:
             chunk_bytes = sum(len(t.encode("utf-8")) for t in triples)
             raise RuntimeError(
@@ -1165,7 +1197,7 @@ class NeptuneDBGraphStore(GraphStore):
             all_preds = " ".join(_iri(p) for p in predicates)
             count_pattern = f"VALUES ?s {{ {subj_values} }} VALUES ?p {{ {all_preds} }} ?s ?p ?o ."
             try:
-                count_res = _sparql_query(
+                count_res = self._query(
                     f"SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH {_iri(graph_uri)} {{ {count_pattern} }} }}"
                 )
             except Exception as e:
@@ -1181,7 +1213,7 @@ class NeptuneDBGraphStore(GraphStore):
             # update per annotation predicate (4) per subject chunk.
             for live_pred, hist_pred in kept.items():
                 try:
-                    _sparql_update(
+                    self._update(
                         f"WITH {_iri(graph_uri)} "
                         f"DELETE {{ ?s {_iri(live_pred)} ?o }} INSERT {{ ?s {_iri(hist_pred)} ?o }} "
                         f"WHERE {{ VALUES ?s {{ {subj_values} }} ?s {_iri(live_pred)} ?o . }}"
@@ -1193,7 +1225,7 @@ class NeptuneDBGraphStore(GraphStore):
             if dropped:
                 drop_values = " ".join(_iri(p) for p in dropped)
                 try:
-                    _sparql_update(
+                    self._update(
                         f"WITH {_iri(graph_uri)} DELETE {{ ?s ?p ?o }} "
                         f"WHERE {{ VALUES ?s {{ {subj_values} }} VALUES ?p {{ {drop_values} }} ?s ?p ?o . }}"
                     )
@@ -1221,7 +1253,7 @@ class NeptuneDBGraphStore(GraphStore):
             return {"status": "skipped", "reason": "empty turtle"}
         target = graph_uri or self._graph_for(ontology_uri)
         log.info("load_turtle: posting %d bytes to %s", len(turtle), target)
-        return _gsp_post_turtle(target, turtle)
+        return self._gsp_post(target, turtle)
 
     def get_graph_turtle(self, ontology_id: str) -> str | None:
         """GET the per-ontology named graph as Turtle via GSP.
@@ -1234,7 +1266,7 @@ class NeptuneDBGraphStore(GraphStore):
         """
         target = self._graph_for(ontology_id)
         log.info("get_graph_turtle: fetching %s", target)
-        return _gsp_get_turtle(target)
+        return self._gsp_get(target)
 
     def get_vertex(
         self,
@@ -1276,7 +1308,7 @@ class NeptuneDBGraphStore(GraphStore):
           FILTER(STRSTARTS(STR(?g), "{_esc(ns_prefix)}")){_unless_governed_hidden("g", namespace)}
         }}
         """
-        bindings = _sparql_query(q1).get("results", {}).get("bindings", [])
+        bindings = self._query(q1).get("results", {}).get("bindings", [])
 
         # ── (1b) incoming triples ───────────────────────────────────
         q1b = f"""
@@ -1287,7 +1319,7 @@ class NeptuneDBGraphStore(GraphStore):
           FILTER(STRSTARTS(STR(?g), "{_esc(ns_prefix)}")){_unless_governed_hidden("g", namespace)}
         }}
         """
-        incoming_bindings = _sparql_query(q1b).get("results", {}).get("bindings", [])
+        incoming_bindings = self._query(q1b).get("results", {}).get("bindings", [])
 
         if not bindings and not incoming_bindings:
             log.info("get_vertex: no triples for %s in namespace %s", vertex_uri, namespace)
@@ -1398,7 +1430,7 @@ class NeptuneDBGraphStore(GraphStore):
                   FILTER(STRSTARTS(STR(?g), "{_esc(ns_prefix)}")){_unless_governed_hidden("g", namespace)}
                 }}
                 """
-                for r in _sparql_query(q2).get("results", {}).get("bindings", []):
+                for r in self._query(q2).get("results", {}).get("bindings", []):
                     neighbor_label_rows.append((r["o"]["value"], *_literal_candidate(r.get("label"))))
         neighbor_labels = {
             uri: label for uri, label in preference.pick_by_resource(neighbor_label_rows).items() if label
@@ -1419,7 +1451,7 @@ class NeptuneDBGraphStore(GraphStore):
                   FILTER(STRSTARTS(STR(?g), "{_esc(ns_prefix)}")){_unless_governed_hidden("g", namespace)}
                 }}
                 """
-                for r in _sparql_query(q3).get("results", {}).get("bindings", []):
+                for r in self._query(q3).get("results", {}).get("bindings", []):
                     uri = r["o"]["value"]
                     t = r["t"]["value"]
                     kind = _kind_from_type(t)
@@ -1594,7 +1626,7 @@ class NeptuneDBGraphStore(GraphStore):
         SELECT (COUNT(DISTINCT ?s) AS ?total) WHERE {{{where}
         }}
         """
-        bindings = _sparql_query(sparql).get("results", {}).get("bindings", [])
+        bindings = self._query(sparql).get("results", {}).get("bindings", [])
         if not bindings:
             return 0
         try:
@@ -1680,7 +1712,7 @@ class NeptuneDBGraphStore(GraphStore):
         ORDER BY ?sortKey ?s
         """
 
-        bindings = _sparql_query(sparql).get("results", {}).get("bindings", [])
+        bindings = self._query(sparql).get("results", {}).get("bindings", [])
 
         # Deduplicate by URI, pick best label and kind. Insertion order follows
         # the query's ORDER BY, so the paged order is preserved.
@@ -1752,7 +1784,7 @@ class NeptuneDBGraphStore(GraphStore):
           FILTER(STRSTARTS(STR(?g), "{_esc(ns_prefix)}"))
         }}
         """
-        bindings = _sparql_query(q).get("results", {}).get("bindings", [])
+        bindings = self._query(q).get("results", {}).get("bindings", [])
         return {b["c"]["value"]: b.get("backend", {}).get("value") or StructuredBackend.SQL.value for b in bindings}
 
     def mapped_class_graph_sources(
@@ -1774,7 +1806,7 @@ class NeptuneDBGraphStore(GraphStore):
         }}
         """
         sources: dict[str, set[str]] = {}
-        for b in _sparql_query(q).get("results", {}).get("bindings", []):
+        for b in self._query(q).get("results", {}).get("bindings", []):
             sources.setdefault(b["c"]["value"], set()).add(b["src"]["value"])
         return sources
 
@@ -1791,7 +1823,7 @@ class NeptuneDBGraphStore(GraphStore):
         if not NDB_ENDPOINT:
             return {"status": "unconfigured"}
         try:
-            _sparql_query("SELECT (1 AS ?health) WHERE {}")
+            self._query("SELECT (1 AS ?health) WHERE {}")
             return {"status": "ok"}
         except Exception as e:  # pragma: no cover - best-effort
             return {"status": "error", "error": str(e)}
@@ -1806,7 +1838,7 @@ class NeptuneDBGraphStore(GraphStore):
             f"}} }}"
         )
         try:
-            result = _sparql_query(q)
+            result = self._query(q)
             bindings = result.get("results", {}).get("bindings", [])
             if bindings:
                 return {
@@ -1918,7 +1950,7 @@ class NeptuneDBGraphStore(GraphStore):
         the Graph view fetches a node's relationships on selection.
         """
         classes: dict[str, dict] = {}
-        for b in _sparql_query(self._overview_class_query(gi)).get("results", {}).get("bindings", []):
+        for b in self._query(self._overview_class_query(gi)).get("results", {}).get("bindings", []):
             self._accumulate_class_row(classes, b)
         self._finalize_class_rows(classes, _preference(preference))
 
@@ -2020,7 +2052,7 @@ class NeptuneDBGraphStore(GraphStore):
         # ── Classes ──────────────────────────────────────────────────
         class_q = self._overview_class_query(gi)
         classes: dict[str, dict] = {}
-        for b in _sparql_query(class_q).get("results", {}).get("bindings", []):
+        for b in self._query(class_q).get("results", {}).get("bindings", []):
             self._accumulate_class_row(classes, b)
         self._finalize_class_rows(classes, preference)
 
@@ -2040,7 +2072,7 @@ class NeptuneDBGraphStore(GraphStore):
         }}
         """
         props: dict[str, dict] = {}
-        for b in _sparql_query(prop_q).get("results", {}).get("bindings", []):
+        for b in self._query(prop_q).get("results", {}).get("bindings", []):
             uri = b["p"]["value"]
             entry = props.setdefault(
                 uri,
@@ -2162,7 +2194,7 @@ class NeptuneDBGraphStore(GraphStore):
         ORDER BY ?mappedRank ?sortKey ?classUri
         """
 
-        classes_raw = _sparql_query(class_q).get("results", {}).get("bindings", [])
+        classes_raw = self._query(class_q).get("results", {}).get("bindings", [])
         grouped: dict[str, dict] = {}
         for b in classes_raw:
             uri = b["classUri"]["value"]
@@ -2205,7 +2237,7 @@ class NeptuneDBGraphStore(GraphStore):
             ORDER BY ?propLabel
             LIMIT {max_results * 5}
             """
-            props_raw = _sparql_query(prop_q).get("results", {}).get("bindings", [])
+            props_raw = self._query(prop_q).get("results", {}).get("bindings", [])
 
             # Group by (domain, property): one entry per property per domain.
             grouped_props: dict[tuple[str, str], dict] = {}

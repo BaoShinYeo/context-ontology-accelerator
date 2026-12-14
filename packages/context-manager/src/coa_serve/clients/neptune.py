@@ -277,8 +277,11 @@ class NeptuneGraphClient:
         resp = await self._post_query(sparql, accept=None)
         return resp.json()
 
+    def _query_url(self) -> str:
+        return f"{self._base_url}/sparql"
+
     async def _post_query(self, sparql: str, *, accept: str | None) -> httpx.Response:
-        url = f"{self._base_url}/sparql"
+        url = self._query_url()
         body = urlencode({"query": sparql})
         headers = await self._sign_request("POST", url, body)
         headers["Content-Type"] = "application/x-www-form-urlencoded"

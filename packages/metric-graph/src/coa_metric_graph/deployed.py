@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from coa_common.platform import is_onprem
+
 from coa_metric_graph.admission import load_catalog, load_sources
 from coa_metric_graph.compiler import selected_source
 from coa_metric_graph.measure_models import MEASURE_PROFILE_VERSION
@@ -20,6 +22,7 @@ from coa_metric_graph.measure_runtime import compiled_query, execute_measure
 from coa_metric_graph.models import AdmissionError, Source
 from coa_metric_graph.neptune_executor import NeptuneExecutor
 from coa_metric_graph.remote_engine import GuardedQuery, RemoteEngine
+from coa_metric_graph.sparql_executor import SparqlEndpointExecutor
 
 
 class SourceBound:
@@ -44,6 +47,13 @@ class SourceBound:
         return self.engine.select(query, timeout_seconds)
 
 
+def configured_executor() -> RemoteEngine:
+    """The executor the environment configures: the on-prem SPARQL endpoint or the Neptune cluster."""
+    if is_onprem():
+        return SparqlEndpointExecutor.from_env()
+    return NeptuneExecutor.from_env()
+
+
 def evaluate_graph(
     metrics_path: str | Path,
     sources_path: str | Path,
@@ -58,7 +68,7 @@ def evaluate_graph(
         trusted = selected_source(load_catalog(metrics_path), load_sources(sources_path))
     except AdmissionError as error:
         return error.payload.model_dump(mode="json")
-    engine = SourceBound(executor if executor is not None else NeptuneExecutor.from_env(), trusted)
+    engine = SourceBound(executor if executor is not None else configured_executor(), trusted)
     return execute_measure(
         metrics_path, sources_path, measures_path, request, engine=engine, budget_seconds=budget_seconds
     )
@@ -83,7 +93,7 @@ def compile_graph(
     except AdmissionError as error:
         return error.payload.model_dump(mode="json")
     if executor is None:
-        NeptuneExecutor.from_env()  # configuration only: raises when evaluate_graph could not send either
+        configured_executor()  # configuration only: raises when evaluate_graph could not send either
     try:
         compiled = compiled_query(metrics_path, sources_path, measures_path, request, anchor=True)
         if (compiled.source.graph, compiled.source.predicates) != (trusted.graph, trusted.predicates):

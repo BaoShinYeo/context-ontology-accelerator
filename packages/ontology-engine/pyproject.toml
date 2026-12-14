@@ -38,6 +38,11 @@ demo = [
     "rich>=13.7",
     "python-dotenv>=1.0",
 ]
+# Self-hosted stack (COA_PLATFORM=onprem): Neo4j driver for the property-graph store.
+# The SPARQL store (Fuseki) needs only httpx.
+onprem = [
+    "neo4j>=5.20",
+]
 
 [dependency-groups]
 dev = [

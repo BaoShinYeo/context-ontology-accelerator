@@ -19,7 +19,12 @@ dependencies = [
 
 [project.optional-dependencies]
 # On-prem profile: coa_sources.http_app serves the API Lambda over HTTP.
-onprem = ["coa-common[onprem]"]
+onprem = [
+    "coa-common[onprem]",
+    "neo4j>=5.20",
+    "psycopg2-binary>=2.9",
+    "pgvector>=0.3",
+]
 
 # deptry (ci/deptry.yml). Imported inside the code for one image or Lambda bundle, and installed
 # there from that code's requirements.txt (database drivers, the preprocessing and kg-build stacks).

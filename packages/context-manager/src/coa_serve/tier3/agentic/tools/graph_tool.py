@@ -54,6 +54,7 @@ from hashlib import sha1, sha256
 from typing import Any
 
 import structlog
+from coa_common.platform import is_onprem
 from coa_common.run_visibility import cypher_predicate
 
 from ....graph_context import (
@@ -64,6 +65,7 @@ from ....graph_context import (
     encode_supporting_statements,
     fair_bound_statement_groups,
 )
+from ....lexical.onprem import portable_node_ids
 from ....run_scope import request_run_visibility
 from ...graph_traverser import GraphEntity
 from ...vector_retriever import ChunkResult
@@ -411,6 +413,8 @@ class GraphTraversalTool:
         is never left with a dangling cancellation.
         """
         store = await self._ensure_store()
+        if is_onprem():
+            cypher = portable_node_ids(cypher, store)
         loop = asyncio.get_running_loop()
         fut = loop.run_in_executor(_EXECUTOR, lambda: store.execute_query_with_retry(cypher, params))
         rows = await asyncio.wait_for(asyncio.shield(fut), timeout=self._query_timeout_s)
