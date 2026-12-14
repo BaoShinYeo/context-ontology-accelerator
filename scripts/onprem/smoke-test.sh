@@ -59,14 +59,20 @@ kubectl -n "$NAMESPACE" exec coa-openbao-0 -- sh -c "export BAO_ADDR=http://127.
   bao secrets list | grep -q '^coa/' || bao secrets enable -path=coa kv-v2 >/dev/null;
   bao kv put -mount=coa demo-db username=coa_reader password=demo-reader-password >/dev/null &&
   bao kv metadata put -mount=coa -custom-metadata=coa:namespace=$NS_ID demo-db >/dev/null"
-SRC_ID="$(api GET "/namespaces/$NS_ID/sources" | json "next((s['sourceId'] for s in d.get('sources') or d.get('items', []) if s.get('name') == 'Demo sales DB'), '')")"
-if [[ -z "$SRC_ID" ]]; then
-  SRC_ID="$(api POST "/namespaces/$NS_ID/sources" '{"sourceType":"DATABASE","databaseSource":{"name":"Demo sales DB",
-    "jdbcConfiguration":{"engine":"POSTGRESQL","host":"coa-demo-db.'"$NAMESPACE"'.svc","port":5432,"databaseName":"demo",
-    "schemaFilter":"sales","credentialSecretArn":"arn:aws:secretsmanager:us-east-1:000000000000:secret:demo-db"}}}' \
-    | json "d['sourceId']")" || die "register source"
-fi
-ok "database source registered: $SRC_ID ($(api GET "/namespaces/$NS_ID/sources/$SRC_ID" | json "d.get('status') or d.get('source', {}).get('status')"))"
+# A new source per run: deleting one goes through the deletion pipeline, not ported yet.
+SRC_NAME="Demo sales DB $(date +%H%M%S)"
+SRC_ID="$(api POST "/namespaces/$NS_ID/sources" '{"sourceType":"DATABASE","databaseSource":{"name":"'"$SRC_NAME"'",
+  "jdbcConfiguration":{"engine":"POSTGRESQL","host":"coa-demo-db.'"$NAMESPACE"'.svc","port":5432,"databaseName":"demo",
+  "schemaFilter":"sales","credentialSecretArn":"arn:aws:secretsmanager:us-east-1:000000000000:secret:demo-db"}}}' \
+  | json "d['sourceId']")" || die "register source"
+ok "database source registered: $SRC_ID"
+log "waiting for the scan workflow"
+for _ in $(seq 1 60); do
+  src_status="$(api GET "/namespaces/$NS_ID/sources/$SRC_ID" | json "d.get('status') or d.get('source', {}).get('status')")"
+  case "$src_status" in REGISTERED|SCANNING*|ENRICHING) sleep 10 ;; *) break ;; esac
+done
+[[ "$src_status" == SCAN_FAILED ]] && die "database scan failed (see the coa-worker logs)"
+ok "database scan workflow finished: $src_status"
 
 # 4. Query through serve
 log "querying serve"
