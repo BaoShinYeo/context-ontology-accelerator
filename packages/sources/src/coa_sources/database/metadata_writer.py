@@ -28,8 +28,9 @@ from coa_common.datazone_forms import (
     build_forms_input,
 )
 from coa_common.domain_models import DiscoveredMetadata
-from coa_common.metadata_store import SMUSClient
+from coa_common.metadata_store import MetadataStoreClient, SMUSClient
 from coa_common.metadata_store.exceptions import MetadataStoreError
+from coa_common.metadata_store.noop import onprem_metadata_store
 
 from coa_sources.database.metrics import emit_metric
 
@@ -102,7 +103,7 @@ def write_to_datazone(
     if not data_source_id:
         raise ValueError("data_source_id is required")
 
-    client = SMUSClient(
+    client: MetadataStoreClient = onprem_metadata_store() or SMUSClient(
         domain_id=domain_id,
         region_name=AWS_REGION,
         assume_role_arn=os.environ.get("PROJECT_ACCESS_ROLE_ARN"),

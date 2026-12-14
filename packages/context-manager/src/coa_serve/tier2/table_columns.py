@@ -36,6 +36,7 @@ from typing import Any
 
 import structlog
 from coa_common import resolve_region
+from coa_common.metadata_store.noop import onprem_metadata_store
 
 logger = structlog.get_logger(__name__)
 
@@ -413,6 +414,8 @@ class TableColumnCatalog:
             self._client_created = time.monotonic()
             if self._client_factory is not None:
                 self._client = self._client_factory()
+            elif (onprem_store := onprem_metadata_store()) is not None:
+                self._client = onprem_store
             else:
                 from botocore.config import Config
                 from coa_common.metadata_store.smus import SMUSClient

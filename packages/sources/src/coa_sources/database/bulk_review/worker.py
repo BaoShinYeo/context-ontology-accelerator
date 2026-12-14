@@ -29,7 +29,8 @@ from coa_common.dao.factory import build_dao
 from coa_common.datazone_forms import FORM_TYPE_NAME, build_forms_input, deserialize_form
 from coa_common.domain_models import Table
 from coa_common.message_bus import get_message_bus
-from coa_common.metadata_store import SMUSClient
+from coa_common.metadata_store import MetadataStoreClient, SMUSClient
+from coa_common.metadata_store.noop import onprem_metadata_store
 from coa_common.review_logic import apply_decision_to_table
 from coa_common.s3 import get_s3_client, read_file_bytes
 from coa_control_plane_server.models.review_decision import ReviewDecision
@@ -876,7 +877,9 @@ _PROJECT_ACCESS_ROLE_ARN: str = os.environ.get("PROJECT_ACCESS_ROLE_ARN", "")
 _AWS_REGION: str = resolve_region()
 
 
-def _build_smus_client() -> SMUSClient:
+def _build_smus_client() -> MetadataStoreClient:
+    if (onprem_store := onprem_metadata_store()) is not None:
+        return onprem_store
     return SMUSClient(
         domain_id=_SMUS_DOMAIN_ID,
         region_name=_AWS_REGION,

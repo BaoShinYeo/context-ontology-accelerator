@@ -34,7 +34,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from coa_common.dao import QueryPageCapExceededError, QueryParams
 from coa_common.domain_models import Table
 from coa_common.message_bus import MessageBusError, get_message_bus
-from coa_common.metadata_store import AssetResult, SMUSClient
+from coa_common.metadata_store import AssetResult, MetadataStoreClient, SMUSClient
+from coa_common.metadata_store.noop import onprem_metadata_store
 from coa_common.platform import is_onprem
 from coa_common.response import api_response, iso_to_epoch
 from coa_common.s3 import get_s3_client, read_file_bytes, upload_json
@@ -139,7 +140,9 @@ from .sources_handler import (
 logger = structlog.get_logger(__name__)
 
 
-def _get_smus_client() -> SMUSClient:
+def _get_smus_client() -> MetadataStoreClient:
+    if (onprem_store := onprem_metadata_store()) is not None:
+        return onprem_store
     return SMUSClient(
         domain_id=_SMUS_DOMAIN_ID,
         region_name=_AWS_REGION,

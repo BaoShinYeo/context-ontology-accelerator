@@ -14,6 +14,8 @@ from coa_common.datazone_forms import (
     deserialize_form,
 )
 from coa_common.domain_models import Table
+from coa_common.metadata_store.base import MetadataStoreClient
+from coa_common.metadata_store.noop import onprem_metadata_store
 from coa_common.metadata_store.smus import SMUSClient
 
 logger = logging.getLogger(__name__)
@@ -73,8 +75,10 @@ def read_assets_for_datasource(domain_id: str, project_id: str, data_source_id: 
     return tables
 
 
-def _client(domain_id: str, session_name: str) -> SMUSClient:
-    """SMUSClient for a DataZone domain, with the project-access role when set."""
+def _client(domain_id: str, session_name: str) -> MetadataStoreClient:
+    """SMUSClient for a DataZone domain, with the project-access role when set (the no-op store on onprem)."""
+    if (onprem_store := onprem_metadata_store()) is not None:
+        return onprem_store
     return SMUSClient(
         domain_id=domain_id,
         region_name=AWS_REGION,
