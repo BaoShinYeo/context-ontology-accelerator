@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from coa_common.dao.postgres import TABLE_SCHEMAS, TableSchema, _text_key
 
+pytestmark = pytest.mark.unit
+
 SQL = (Path(__file__).resolve().parents[4] / "deploy" / "sql" / "001_coa_schema.sql").read_text()
 
 

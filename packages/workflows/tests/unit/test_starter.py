@@ -24,6 +24,8 @@ from temporalio import workflow
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
+pytestmark = pytest.mark.unit
+
 
 @workflow.defn(name="starter-test-wait", sandboxed=False)
 class _WaitWorkflow:

@@ -12,6 +12,8 @@ from coa_common.sparql_endpoint import (
     strip_neptune_query_hints,
 )
 
+pytestmark = pytest.mark.unit
+
 HINTS = "http://aws.amazon.com/neptune/vocab/v01/QueryHints#"
 
 

@@ -24,6 +24,8 @@ from coa_serve.clients.base import (  # noqa: E402
 from coa_serve.clients.openai_compat import OpenAICompatLLMClient  # noqa: E402
 from coa_serve.llm_usage import LlmUsageTracker, bind_tracker  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 Handler = Callable[[httpx.Request], httpx.Response]
 
 

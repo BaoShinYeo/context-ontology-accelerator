@@ -6,6 +6,8 @@ from __future__ import annotations
 import pytest
 from coa_common import onprem_lexical
 
+pytestmark = pytest.mark.unit
+
 graphrag = pytest.importorskip("graphrag_toolkit.lexical_graph.storage")
 
 

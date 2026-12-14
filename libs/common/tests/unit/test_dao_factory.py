@@ -8,6 +8,8 @@ from botocore.config import Config
 from coa_common.dao.factory import build_dao
 from coa_common.platform import PLATFORM_ENV
 
+pytestmark = pytest.mark.unit
+
 
 def test_aws_builds_dynamodb_dao_with_region_and_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(PLATFORM_ENV, raising=False)

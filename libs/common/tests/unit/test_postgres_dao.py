@@ -16,6 +16,8 @@ from coa_common.dao.ddb_expr import ExpressionError  # noqa: E402
 from coa_common.dao.postgres import TABLE_SCHEMAS, PostgresDAO, resolve_table  # noqa: E402
 from psycopg import errors  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 K1 = "((t.item ->> 'principalKey') COLLATE \"C\")"
 K2 = "((t.item ->> 'resourceRoleKey') COLLATE \"C\")"
 

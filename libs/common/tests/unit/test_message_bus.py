@@ -27,6 +27,8 @@ from coa_common.message_bus import (
 )
 from moto import mock_aws
 
+pytestmark = pytest.mark.unit
+
 
 class TestAws:
     @mock_aws

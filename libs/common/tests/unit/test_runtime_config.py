@@ -21,6 +21,8 @@ from coa_common.runtime_config import (
 )
 from moto import mock_aws
 
+pytestmark = pytest.mark.unit
+
 
 class TestSsm:
     @mock_aws

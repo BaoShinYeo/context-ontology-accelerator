@@ -18,6 +18,8 @@ from coa_common.dao.ddb_expr import (
     translate_update,
 )
 
+pytestmark = pytest.mark.unit
+
 P0 = "(item #> %(p0)s::text[])"
 T0 = "(item #>> %(p0)s::text[])"
 

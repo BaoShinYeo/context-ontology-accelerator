@@ -14,6 +14,8 @@ from coa_common.workflow_starter import WorkflowAlreadyStartedError
 from coa_workflows import cache_invalidation, consumer, scan_trigger, worker
 from coa_workflows.pipelines import DB_SCAN_PIPELINE, DOC_INGESTION_PIPELINE
 
+pytestmark = pytest.mark.unit
+
 
 def test_worker_hosts_every_implemented_pipeline() -> None:
     names = {getattr(cls, "__temporal_workflow_definition").name for cls in worker.workflows()}

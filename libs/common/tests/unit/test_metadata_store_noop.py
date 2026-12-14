@@ -8,6 +8,8 @@ from __future__ import annotations
 import pytest
 from coa_common.metadata_store.noop import NoopMetadataStoreClient, onprem_metadata_store
 
+pytestmark = pytest.mark.unit
+
 
 def test_aws_gets_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("COA_PLATFORM", raising=False)

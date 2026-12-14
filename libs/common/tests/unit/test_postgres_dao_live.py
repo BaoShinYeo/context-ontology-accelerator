@@ -20,7 +20,7 @@ from coa_common.dao.base import QueryParams  # noqa: E402
 from coa_common.dao.postgres import TABLE_SCHEMAS, PostgresDAO  # noqa: E402
 
 DSN = os.environ.get("COA_PG_TEST_DSN")
-pytestmark = pytest.mark.skipif(not DSN, reason="COA_PG_TEST_DSN is not set")
+pytestmark = [pytest.mark.integ, pytest.mark.skipif(not DSN, reason="COA_PG_TEST_DSN is not set")]
 SCHEMA = Path(__file__).resolve().parents[4] / "deploy" / "sql" / "001_coa_schema.sql"
 
 

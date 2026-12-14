@@ -20,6 +20,8 @@ from coa_metric_graph.neptune_executor import HttpResponse, NeptuneConfigError, 
 from coa_metric_graph.remote_engine import EngineFailure, guarded
 from coa_metric_graph.sparql_executor import SparqlEndpointExecutor
 
+pytestmark = pytest.mark.unit
+
 AFFINITY = Path(__file__).resolve().parents[1] / "fixtures" / "affinity" / "prototype"
 GRAPH = "https://example.test/affinity/graph"
 SCHEMA = "https://example.test/affinity/schema/"

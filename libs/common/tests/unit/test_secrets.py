@@ -22,6 +22,8 @@ from coa_common.secrets import (
 )
 from moto import mock_aws
 
+pytestmark = pytest.mark.unit
+
 NS = "3f2b8c1e-4d5a-4e6f-8a7b-9c0d1e2f3a4b"
 OTHER_NS = "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d"
 
