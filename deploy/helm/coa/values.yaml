@@ -93,10 +93,11 @@ secretEnv:
   - name: COA_OPENMETADATA_TOKEN
     optional: true
 
-# Non-secret settings mounted at COA_CONFIG_FILE as JSON. Keys mirror the
-# SCL_* settings (libs/common/src/coa_common/config.py) and the per-service
-# env vars the AWS stacks set (infra/lib/stacks/**). Values are rendered with
-# `tpl`. Add keys freely; the services ignore keys they do not read.
+# Non-secret settings mounted at COA_CONFIG_FILE as JSON and also injected into
+# every COA container as env vars (the services read most of them with
+# os.environ). Keys mirror the SCL_* settings (libs/common/src/coa_common/config.py)
+# and the per-service env vars the AWS stacks set (infra/lib/stacks/**). Values
+# are rendered with `tpl`. Add keys freely; the services ignore keys they do not read.
 config:
   SCL_PROJECT_NAME: '{{ .Values.global.resourcePrefix }}'
   SCL_ENVIRONMENT: '{{ .Values.global.environment }}'
@@ -126,12 +127,35 @@ config:
   OSS_ONTOLOGY_INDEX: '{{ include "coa.prefix" . }}-vector-store'
   OSS_INDEX_PREFIX: '{{ include "coa.prefix" . }}-vector-store'
   OSS_DIMENSIONS: '{{ .Values.env.COA_EMBED_DIMENSIONS }}'
-  # Queues (bootstrap.rabbitmq creates them).
+  # Tables (deploy/sql/*.sql). The Postgres DAO maps a name to its table by its
+  # logical suffix (coa_common.dao.postgres.resolve_table), so the AWS-style
+  # `{prefix}-{name}` names work unchanged.
+  NAMESPACES_TABLE: '{{ include "coa.prefix" . }}-namespaces'
+  NAMESPACES_TABLE_NAME: '{{ include "coa.prefix" . }}-namespaces'
+  ROLES_TABLE: '{{ include "coa.prefix" . }}-roles'
+  ROLES_TABLE_NAME: '{{ include "coa.prefix" . }}-roles'
+  RESOURCE_ROLE_MAPPINGS_TABLE: '{{ include "coa.prefix" . }}-resource-role-mappings'
+  RESOURCE_ROLE_MAPPINGS_TABLE_NAME: '{{ include "coa.prefix" . }}-resource-role-mappings'
+  RRM_TABLE_NAME: '{{ include "coa.prefix" . }}-resource-role-mappings'
+  CACHE_INVALIDATION_TABLE_NAME: '{{ include "coa.prefix" . }}-cache-invalidation'
+  IDEMPOTENCY_TABLE: '{{ include "coa.prefix" . }}-idempotency'
+  SOURCES_TABLE: '{{ include "coa.prefix" . }}-sources'
+  DATA_SOURCES_TABLE: '{{ include "coa.prefix" . }}-sources'
+  DATASOURCES_TABLE: '{{ include "coa.prefix" . }}-sources'
+  DOC_SOURCES_TABLE: '{{ include "coa.prefix" . }}-sources'
+  SOURCE_SCAN_JOBS_TABLE: '{{ include "coa.prefix" . }}-source-scan-jobs'
+  DYNAMODB_TABLE: '{{ include "coa.prefix" . }}-ontology-engine'
+  IMPORT_JOBS_TABLE: '{{ include "coa.prefix" . }}-metric-import-jobs'
+  METRIC_IMPORT_JOBS_TABLE: '{{ include "coa.prefix" . }}-metric-import-jobs'
+  SESSION_METADATA_TABLE: '{{ include "coa.prefix" . }}-session-metadata'
+  # Queues. The message bus declares each queue (and its `<name>.dlq`) on first
+  # use; bootstrap.rabbitmq declares the same topology up front.
   SCAN_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-db-scan-queue'
   GRAPH_VERIFY_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-graph-verify-queue'
   REVIEW_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-bulk-review-queue'
   SOURCE_DELETE_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-delete-queue'
   DOC_INGESTION_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-doc-ingestion-queue'
+  INGESTION_QUEUE_URL: '{{ include "coa.prefix" . }}-sources-doc-ingestion-queue'
   IMPORT_QUEUE_URL: '{{ include "coa.prefix" . }}-metric-import-queue'
   # Identity
   GROUP_CLAIM_NAME: groups
@@ -278,6 +302,18 @@ components:
       limits: { memory: 4Gi }
     hpa: { enabled: true }
     pdb: { enabled: true }
+  # The ontology-engine API routes: authorizes each request and forwards it to
+  # ontology-engine (api_proxy_handler, as API Gateway runs it on AWS).
+  ontology-api:
+    image: { repository: coa-ontology-engine }
+    command: [uvicorn, coa_ontology.http_app:app, --host, 0.0.0.0, --port, "8080"]
+    port: 8080
+    exposed: true
+    replicas: 2
+    hpa: { enabled: true }
+    pdb: { enabled: true }
+    env:
+      ONTOLOGY_ENGINE_ENDPOINT: 'http://{{ include "coa.fullname" . }}-ontology-engine:8001'
   control-plane:
     image: { repository: coa-control-plane }
     command: [uvicorn, coa_control_plane.http_app:app, --host, 0.0.0.0, --port, "8080"]
@@ -399,30 +435,36 @@ consumers:
 
 # ---------------------------------------------------------------------------
 # Batch Jobs the worker launches from template ConfigMaps
-# (`<fullname>-job-<name>`, key `job.yaml`).
+# (`<fullname>-job-<name>`, key `job.yaml`). Names are the coa_workflows task
+# names (container_tasks.py); the ConfigMaps are mounted into every workload
+# with `createsJobs` and passed as COA_TASK_JOB_TEMPLATE_<TASK>. The launcher
+# overrides the command per step (graph cleanup reuses kg-build), sets the
+# per-step deadline and forces backoffLimit 0 (retries are the workflow's).
+# Resources default to the Fargate task sizes they replace.
 # ---------------------------------------------------------------------------
 jobTemplates:
-  enrichment:
+  db-enrichment:
     image: { repository: coa-enrichment }
     command: [python, -m, coa_sources.database.pipeline.enrichment_handler]
     resources:
-      requests: { cpu: "1", memory: 2Gi }
-      limits: { memory: 4Gi }
+      requests: { cpu: "2", memory: 8Gi }
+      limits: { memory: 8Gi }
   doc-preprocessing:
     image: { repository: coa-doc-preprocessing }
     command: [python, -m, coa_sources.documents.preprocessing.handler]
     resources:
-      requests: { cpu: "2", memory: 4Gi }
+      requests: { cpu: "4", memory: 8Gi }
       limits: { memory: 8Gi }
   kg-build:
     image: { repository: coa-kg-build }
     command: [python, -m, coa_sources.documents.kg_build.graph_build]
     resources:
-      requests: { cpu: "2", memory: 4Gi }
-      limits: { memory: 8Gi }
+      requests: { cpu: "4", memory: 16Gi }
+      limits: { memory: 16Gi }
 jobDefaults:
-  backoffLimit: 2
-  activeDeadlineSeconds: 21600
+  backoffLimit: 0
+  # Fallback only: each step sets its own deadline (preprocessing allows 8 h).
+  activeDeadlineSeconds: 28800
   ttlSecondsAfterFinished: 3600
 
 # ---------------------------------------------------------------------------
@@ -479,6 +521,7 @@ routing:
     metric-service: metric-service
     metrics: metric-service
     data-layer: data-layer
+    ontology-engine: ontology-api
     serve: context-manager
 
 networkPolicy:
@@ -562,15 +605,14 @@ bootstrap:
     enabled: true
     managementUrl: 'http://coa-rabbitmq.{{ include "coa.fns" . }}.svc:15672'
     vhost: /
-    # Quorum queues; `deliveryLimit` mirrors the SQS maxReceiveCount, after
-    # which RabbitMQ dead-letters to `dlq`.
+    # Declared exactly as coa_common.message_bus declares them (a durable
+    # classic queue dead-lettering through the `coa.dlx` exchange to
+    # `<name>.dlq`), so the services' own declarations match. A failed message
+    # is requeued once, then dead-lettered.
     queues:
-      - { name: sources-db-scan-queue, dlq: sources-db-scan-dlq, deliveryLimit: 3 }
-      - { name: sources-graph-verify-queue, dlq: sources-graph-verify-dlq, deliveryLimit: 5 }
-      - { name: sources-bulk-review-queue, dlq: sources-bulk-review-dlq, deliveryLimit: 3 }
-      - { name: sources-delete-queue, dlq: sources-delete-dlq, deliveryLimit: 3 }
-      - { name: sources-doc-ingestion-queue, dlq: sources-doc-ingestion-dlq, deliveryLimit: 10 }
-      - { name: metric-import-queue, dlq: metric-import-dlq, deliveryLimit: 5 }
-      - { name: cache-invalidation-dlq }
-      - { name: sources-reaper-failures }
-      - { name: sources-doc-run-cleanup-reaper-dlq }
+      - sources-db-scan-queue
+      - sources-graph-verify-queue
+      - sources-bulk-review-queue
+      - sources-delete-queue
+      - sources-doc-ingestion-queue
+      - metric-import-queue

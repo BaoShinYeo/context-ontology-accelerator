@@ -13,3 +13,16 @@ metadata:
 data:
   {{ base .Values.env.COA_CONFIG_FILE }}: |
     {{- toPrettyJson $cfg | nindent 4 }}
+---
+# The same keys as env vars (envFrom on every COA container); explicit `env`
+# entries win over these.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "coa.configMapName" . }}-env
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := $cfg }}
+  {{ $k }}: {{ (kindIs "string" $v) | ternary $v (toJson $v) | quote }}
+  {{- end }}

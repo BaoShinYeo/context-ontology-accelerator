@@ -63,10 +63,13 @@ RUN set -eu; \
     groupadd --gid 10001 app; \
     useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /opt/venv /opt/venv
+# API route table the http_app entry points serve (scripts/onprem/gen_routes.py).
+COPY deploy/generated/routes.json /app/deploy/generated/routes.json
 ENV PATH=/opt/venv/bin:${PATH} \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     COA_PLATFORM=onprem \
+    COA_ROUTES_FILE=/app/deploy/generated/routes.json \
     APP_MODULE=${APP_MODULE} \
     PORT=${PORT}
 LABEL org.opencontainers.image.title="${PACKAGE}" \

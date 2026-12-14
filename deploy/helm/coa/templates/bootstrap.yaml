@@ -161,12 +161,8 @@ spec:
             {{- include "coa.bootstrapSecretEnv" (dict "env" "AMQP_URL" "key" "COA_AMQP_URL" "secret" $secret) | nindent 12 }}
             {{- include "coa.bootstrapSecretEnv" (dict "env" "RABBITMQ_USERNAME" "secret" $secret "optional" true) | nindent 12 }}
             {{- include "coa.bootstrapSecretEnv" (dict "env" "RABBITMQ_PASSWORD" "secret" $secret "optional" true) | nindent 12 }}
-            # name|dlq|deliveryLimit per line
             - name: QUEUES
-              value: |
-                {{- range $b.rabbitmq.queues }}
-                {{ printf "%s-%s" $prefix .name }}|{{ if .dlq }}{{ printf "%s-%s" $prefix .dlq }}{{ end }}|{{ .deliveryLimit | default "" }}
-                {{- end }}
+              value: "{{ range $b.rabbitmq.queues }}{{ printf "%s-%s " $prefix . }}{{ end }}"
           command: [/bin/sh, -ec]
           args:
             - |
@@ -176,20 +172,16 @@ spec:
               PASS=${RABBITMQ_PASSWORD:-${creds#*:}}
               mq() { curl -sf -u "$USER:$PASS" -H 'content-type: application/json' "$@"; }
               until mq -o /dev/null "$MGMT_URL/api/overview"; do echo "waiting for rabbitmq"; sleep 5; done
-              declare_q() { # name args-json
-                mq -X PUT "$MGMT_URL/api/queues/$VHOST/$1" \
-                  -d "{\"durable\":true,\"arguments\":{\"x-queue-type\":\"quorum\"$2}}" -o /dev/null
-                echo "queue $1"
-              }
-              echo "$QUEUES" | while IFS='|' read -r name dlq limit; do
-                [ -n "$name" ] || continue
-                args=""
-                if [ -n "$dlq" ]; then
-                  declare_q "$dlq" ""
-                  args=",\"x-dead-letter-exchange\":\"\",\"x-dead-letter-routing-key\":\"$dlq\",\"x-dead-letter-strategy\":\"at-least-once\",\"x-overflow\":\"reject-publish\""
-                fi
-                [ -z "$limit" ] || args="$args,\"x-delivery-limit\":$limit"
-                declare_q "$name" "$args"
+              # Same topology as coa_common.message_bus (_declare_queue): a redeclare
+              # with different arguments would fail with PRECONDITION_FAILED.
+              mq -X PUT "$MGMT_URL/api/exchanges/$VHOST/coa.dlx" -d '{"type":"direct","durable":true}' -o /dev/null
+              mq -X PUT "$MGMT_URL/api/exchanges/$VHOST/coa.events" -d '{"type":"topic","durable":true}' -o /dev/null
+              for name in $QUEUES; do
+                mq -X PUT "$MGMT_URL/api/queues/$VHOST/$name.dlq" -d '{"durable":true}' -o /dev/null
+                mq -X POST "$MGMT_URL/api/bindings/$VHOST/e/coa.dlx/q/$name.dlq" -d "{\"routing_key\":\"$name\"}" -o /dev/null
+                mq -X PUT "$MGMT_URL/api/queues/$VHOST/$name" \
+                  -d "{\"durable\":true,\"arguments\":{\"x-dead-letter-exchange\":\"coa.dlx\",\"x-dead-letter-routing-key\":\"$name\"}}" -o /dev/null
+                echo "queue $name (+ $name.dlq)"
               done
         {{- end }}
       containers:

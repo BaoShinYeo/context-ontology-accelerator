@@ -19,6 +19,7 @@
 !coa-ai/workflow-agents/src/
 !smithy-generated/control-plane-python-server/
 !smithy-generated/data-layer-python-server/
+!deploy/generated/routes.json
 
 **/__pycache__
 **/*.pyc

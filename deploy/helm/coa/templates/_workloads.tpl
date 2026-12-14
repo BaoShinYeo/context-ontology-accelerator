@@ -78,6 +78,13 @@ include "coa.env" (dict "root" $ "name" $name "spec" $spec)
   configMap:
     name: {{ include "coa.configMapName" .root }}
 {{- end }}
+{{- if .spec.createsJobs }}
+{{- range $name, $_ := .root.Values.jobTemplates }}
+- name: job-{{ $name }}
+  configMap:
+    name: {{ include "coa.fullname" $.root }}-job-{{ $name }}
+{{- end }}
+{{- end }}
 {{- with .spec.extraVolumes }}
 {{ toYaml . }}
 {{- end }}
@@ -91,9 +98,33 @@ include "coa.env" (dict "root" $ "name" $name "spec" $spec)
   mountPath: {{ dir .root.Values.env.COA_CONFIG_FILE }}
   readOnly: true
 {{- end }}
+{{- if .spec.createsJobs }}
+{{- range $name, $_ := .root.Values.jobTemplates }}
+- name: job-{{ $name }}
+  mountPath: /etc/coa-jobs/{{ $name }}
+  readOnly: true
+{{- end }}
+{{- end }}
 {{- with .spec.extraVolumeMounts }}
 {{ toYaml . }}
 {{- end }}
+{{- end -}}
+
+{{/*
+Job launcher settings (coa_workflows.container_tasks) for a workload with
+`createsJobs`: one COA_TASK_JOB_TEMPLATE_<TASK> per jobTemplates entry.
+*/}}
+{{- define "coa.jobTemplateEnv" -}}
+{{- range $name, $_ := .root.Values.jobTemplates }}
+- name: COA_TASK_JOB_TEMPLATE_{{ $name | upper | replace "-" "_" }}
+  value: /etc/coa-jobs/{{ $name }}/job.yaml
+{{- end }}
+- name: COA_TASK_NAMESPACE
+  value: {{ .root.Release.Namespace | quote }}
+- name: COA_TASK_SERVICE_ACCOUNT
+  value: {{ printf "%s-job" (include "coa.fullname" .root) | quote }}
+- name: COA_TASK_TTL_SECONDS
+  value: {{ .root.Values.jobDefaults.ttlSecondsAfterFinished | quote }}
 {{- end -}}
 
 {{/*
@@ -111,8 +142,16 @@ include "coa.container" (dict "root" $ "name" $name "spec" $spec)
   {{- with $spec.args }}
   args: {{ toJson . }}
   {{- end }}
+  {{- if $spec.coaEnv }}
+  envFrom:
+    - configMapRef:
+        name: {{ include "coa.configMapName" .root }}-env
+  {{- end }}
   env:
     {{- include "coa.env" . | nindent 4 }}
+  {{- if $spec.createsJobs }}
+    {{- include "coa.jobTemplateEnv" . | nindent 4 }}
+  {{- end }}
   {{- if $spec.port }}
   ports:
     - name: http
