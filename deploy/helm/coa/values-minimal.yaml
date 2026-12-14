@@ -42,6 +42,8 @@ env:
   # Tokens carry the public issuer; keys are fetched from inside the cluster.
   COA_OIDC_JWKS_URL: 'http://coa-keycloak-http.{{ include "coa.fns" . }}.svc/realms/{{ .Values.keycloak.realm.name }}/protocol/openid-connect/certs'
   COA_WORKER_MAX_ACTIVITIES: "4"
+  # The demo database (deploy/k3d/demo-db.yaml) has no TLS. Keep "verify" for real sources.
+  COA_JDBC_TLS: disable
 
 secretEnv:
   - name: COA_PG_DSN

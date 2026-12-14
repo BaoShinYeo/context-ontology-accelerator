@@ -45,7 +45,7 @@ TOKEN="$(curl -sS -H "Host: keycloak.coa.localhost" "$GW/realms/coa/protocol/ope
 ok "Keycloak login (token for $(printf '%s' "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | json "d['email']" 2>/dev/null || echo "$ADMIN_USER"))"
 
 # 2. Namespace
-NS_ID="$(api GET /namespaces | json "next((n['namespaceId'] for n in d.get('namespaces', []) if n['name'] == '$COA_NS_NAME'), '')")"
+NS_ID="$(api GET /namespaces | json "next((n['namespaceId'] for n in d.get('namespaces') or d.get('items', []) if n['name'] == '$COA_NS_NAME'), '')")"
 if [[ -z "$NS_ID" ]]; then
   NS_ID="$(api POST /namespaces "{\"name\":\"$COA_NS_NAME\",\"displayName\":\"Demo\",\"owner\":\"$ADMIN_USER\"}" \
     | json "d['namespace']['namespaceId']")" || die "create namespace"
@@ -59,7 +59,7 @@ kubectl -n "$NAMESPACE" exec coa-openbao-0 -- sh -c "export BAO_ADDR=http://127.
   bao secrets list | grep -q '^coa/' || bao secrets enable -path=coa kv-v2 >/dev/null;
   bao kv put -mount=coa demo-db username=coa_reader password=demo-reader-password >/dev/null &&
   bao kv metadata put -mount=coa -custom-metadata=coa:namespace=$NS_ID demo-db >/dev/null"
-SRC_ID="$(api GET "/namespaces/$NS_ID/sources" | json "next((s['sourceId'] for s in d.get('sources', []) if s.get('name') == 'Demo sales DB'), '')")"
+SRC_ID="$(api GET "/namespaces/$NS_ID/sources" | json "next((s['sourceId'] for s in d.get('sources') or d.get('items', []) if s.get('name') == 'Demo sales DB'), '')")"
 if [[ -z "$SRC_ID" ]]; then
   SRC_ID="$(api POST "/namespaces/$NS_ID/sources" '{"sourceType":"DATABASE","databaseSource":{"name":"Demo sales DB",
     "jdbcConfiguration":{"engine":"POSTGRESQL","host":"coa-demo-db.'"$NAMESPACE"'.svc","port":5432,"databaseName":"demo",

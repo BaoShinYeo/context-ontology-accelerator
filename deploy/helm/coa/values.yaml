@@ -119,6 +119,8 @@ config:
   ONTOLOGY_ARTIFACTS_BUCKET: '{{ include "coa.prefix" . }}-ontology-artifacts'
   ONTOLOGY_PREFIX: ontologies/
   SOURCES_DATA_BUCKET: '{{ include "coa.prefix" . }}-sources-data'
+  # The sources API's name for the same bucket (uploads, staging, re-scan backups).
+  BUCKET_NAME: '{{ include "coa.prefix" . }}-sources-data'
   OSI_BUCKET_NAME: '{{ include "coa.prefix" . }}-metric-osi'
   QUERY_RESULTS_BUCKET: '{{ include "coa.prefix" . }}-athena-results'
   QUERY_SPILL_BUCKET: '{{ include "coa.prefix" . }}-athena-spill'

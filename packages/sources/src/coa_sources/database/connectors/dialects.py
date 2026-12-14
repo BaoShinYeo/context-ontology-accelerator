@@ -202,6 +202,19 @@ def _nullable(value: Any) -> bool:
     return str(value).strip().upper() in ("YES", "Y", "TRUE", "1")
 
 
+JDBC_TLS_ENV = "COA_JDBC_TLS"
+
+
+def jdbc_tls_disabled() -> bool:
+    """True when ``COA_JDBC_TLS=disable`` on the on-prem platform (in-cluster databases without TLS).
+
+    The AWS profile always verifies TLS; the setting is ignored there.
+    """
+    from coa_common.platform import is_onprem  # noqa: PLC0415
+
+    return is_onprem() and os.environ.get(JDBC_TLS_ENV, "verify").strip().lower() == "disable"
+
+
 class Dialect:
     """Engine-specific connection + catalog SQL. Subclass per engine family."""
 
@@ -451,10 +464,13 @@ class PostgresDialect(InformationSchemaDialect):
     system_schema_pattern = r"^(pg_catalog|pg_toast.*|information_schema)$"
 
     def connect(self, *, host, port, database, user, password, options=None):
-        """Open a TLS-enabled PostgreSQL connection via pg8000."""
+        """Open a TLS-enabled PostgreSQL connection via pg8000 (plain TCP only where :func:`jdbc_tls_disabled`)."""
         import pg8000  # noqa: PLC0415
 
-        return pg8000.connect(host=host, port=port, user=user, password=password, database=database, ssl_context=True)
+        ssl_context = None if jdbc_tls_disabled() else True
+        return pg8000.connect(
+            host=host, port=port, user=user, password=password, database=database, ssl_context=ssl_context
+        )
 
     def probe_timeout_statements(self) -> Sequence[str]:
         """Session-level ``statement_timeout`` bounding the cardinality probe.
