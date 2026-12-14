@@ -41,7 +41,7 @@ def _trino_item(sub_type: str = "JDBC_DATABASE") -> dict:
 
 def _teardown_with(drop: MagicMock):
     def run(item, **kwargs):
-        return _real_teardown(item, drop_catalog=drop, **kwargs)
+        return _real_teardown(item, drop_catalog=drop, revoke_grant=MagicMock(return_value=True), **kwargs)
 
     return run
 

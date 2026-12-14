@@ -236,6 +236,7 @@ class TestProvision:
             "create_catalog": lambda spec: spec.name,
             "drop_catalog": MagicMock(),
             "require_binding": MagicMock(),
+            "publish_grant": MagicMock(return_value=True),
         }
         kwargs.update(overrides)
         return trino_federation.provision(item, **kwargs), kwargs
@@ -247,6 +248,25 @@ class TestProvision:
         fields = dao.update.call_args.kwargs["update_fields"]
         assert fields == {"trinoCatalogName": name, "athenaDataCatalogName": name, "queryable": True}
         kwargs["require_binding"].assert_called_once_with("secret/sales", "ns", f"DS#{_SOURCE_ID}")
+
+    def test_publishes_the_discovered_schemas_to_opa(self):
+        item = _jdbc_item("POSTGRESQL") | {"discoveredSchemas": ["public", "Sales"]}
+        result, kwargs = self._provision(item, dao_double())
+        kwargs["publish_grant"].assert_called_once_with(
+            namespace_id="ns", source_id=_SOURCE_ID, catalog=result["trinoCatalogName"], schemas=["public", "Sales"]
+        )
+
+    def test_a_lakehouse_source_grants_its_database(self, monkeypatch):
+        monkeypatch.setenv("COA_LAKEHOUSE_METASTORE_URI", "http://rest:8181")
+        item = {"sourceSubType": "GLUE_DATABASE", "athenaDatabase": "lake", "configuration": {}}
+        _, kwargs = self._provision(item, dao_double())
+        assert kwargs["publish_grant"].call_args.kwargs["schemas"] == ["lake"]
+
+    def test_an_unpublished_grant_leaves_the_source_not_queryable(self):
+        dao = dao_double()
+        result, _ = self._provision(_jdbc_item("POSTGRESQL"), dao, publish_grant=MagicMock(return_value=False))
+        assert result["queryable"] is False
+        assert dao.update.call_args.kwargs["update_fields"]["queryable"] is False
 
     def test_persist_failure_drops_the_catalog(self):
         dao = dao_double()
@@ -285,25 +305,34 @@ class TestProvision:
 
 @pytest.mark.unit
 class TestTeardown:
-    def test_drops_the_derived_catalog(self):
-        drop = MagicMock()
-        assert trino_federation.teardown(
-            {"trinoCatalogName": "coadevds_x"}, source_id="s", expected_name="coadevds_x", drop_catalog=drop
+    def _teardown(self, stored: str, drop: MagicMock, revoke: MagicMock | None = None) -> bool:
+        return trino_federation.teardown(
+            {"trinoCatalogName": stored},
+            namespace_id="ns",
+            source_id="s",
+            expected_name="coadevds_x",
+            drop_catalog=drop,
+            revoke_grant=revoke or MagicMock(return_value=True),
         )
+
+    def test_revokes_the_grant_and_drops_the_derived_catalog(self):
+        drop, revoke = MagicMock(), MagicMock(return_value=True)
+        assert self._teardown("coadevds_x", drop, revoke)
+        revoke.assert_called_once_with(namespace_id="ns", source_id="s")
         drop.assert_called_once_with("coadevds_x")
+
+    def test_a_failed_revoke_does_not_block_the_drop(self):
+        drop = MagicMock()
+        assert self._teardown("coadevds_x", drop, MagicMock(return_value=False))
+        drop.assert_called_once()
 
     def test_a_stored_name_that_is_not_derived_is_left_alone(self):
         drop = MagicMock()
-        assert trino_federation.teardown(
-            {"trinoCatalogName": "other"}, source_id="s", expected_name="coadevds_x", drop_catalog=drop
-        )
+        assert self._teardown("other", drop)
         drop.assert_not_called()
 
     def test_a_refused_drop_keeps_the_row(self):
-        drop = MagicMock(side_effect=TrinoCatalogError("no"))
-        assert not trino_federation.teardown(
-            {"trinoCatalogName": "coadevds_x"}, source_id="s", expected_name="coadevds_x", drop_catalog=drop
-        )
+        assert not self._teardown("coadevds_x", MagicMock(side_effect=TrinoCatalogError("no")))
 
 
 @pytest.mark.unit

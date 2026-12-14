@@ -1339,7 +1339,9 @@ def _handle_delete(namespace_id: str, source_id: str, context: Any = None) -> di
 
         # On-prem a source owns one Trino catalog and none of the AWS resources below.
         onprem = is_onprem()
-        if onprem and not trino_federation.teardown(item, source_id=source_id, expected_name=expected_name):
+        if onprem and not trino_federation.teardown(
+            item, namespace_id=namespace_id, source_id=source_id, expected_name=expected_name
+        ):
             return api_response(500, {"error": "Failed to remove the Trino catalog; deletion not completed"})
 
         # A connector-backed source owns a top-level LAMBDA-type Athena data

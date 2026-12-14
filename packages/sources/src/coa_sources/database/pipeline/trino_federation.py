@@ -20,6 +20,7 @@ import structlog
 from coa_common.constants import GRAPH_BACKED_SUB_TYPES, DatabaseSubType
 from coa_common.trino_config import TRINO_CATALOG_ATTRIBUTE
 
+from coa_sources.database import opa_grants
 from coa_sources.database.connectors import trino_catalog
 from coa_sources.database.connectors.trino_catalog import TrinoCatalogError, UnsupportedTrinoSourceError
 from coa_sources.database.secret_binding import SecretNamespaceBindingError, require_secret_namespace_binding
@@ -53,8 +54,12 @@ def provision(
     create_catalog: Callable[..., str] = trino_catalog.create_catalog,
     drop_catalog: Callable[..., None] = trino_catalog.drop_catalog,
     require_binding: Callable[[str, str, str], None] = require_secret_namespace_binding,
+    publish_grant: Callable[..., bool] = opa_grants.publish_source_grant,
 ) -> dict[str, Any]:
     """Make a scanned source queryable through Trino.
+
+    ``queryable`` is gated on the namespace's OPA read grant, as the AWS path gates
+    it on the Lake Formation consumer grant.
 
     Raises:
         UnsupportedTrinoSourceError: The sub-type has no Trino connector; the source
@@ -86,13 +91,19 @@ def provision(
 
     spec = trino_catalog.catalog_spec(item, source_id=source_id, secrets=secrets)
     catalog_name = create_catalog(spec)
+    granted = publish_grant(
+        namespace_id=namespace_id,
+        source_id=source_id,
+        catalog=catalog_name,
+        schemas=_granted_schemas(item, config),
+    )
     try:
         dao.update(
             key=source_key,
             update_fields={
                 TRINO_CATALOG_ATTRIBUTE: catalog_name,
                 "athenaDataCatalogName": catalog_name,
-                "queryable": True,
+                "queryable": granted,
             },
             condition="attribute_exists(PK)",
         )
@@ -104,23 +115,47 @@ def provision(
             logger.exception("trino_federation_rollback_failed", catalog_name=catalog_name)
         raise
     logger.info(
-        "trino_federation_provisioned", datasource_id=datasource_id, catalog_name=catalog_name, connector=spec.connector
+        "trino_federation_provisioned",
+        datasource_id=datasource_id,
+        catalog_name=catalog_name,
+        connector=spec.connector,
+        granted=granted,
     )
-    return {"provisioned": True, "queryable": True, TRINO_CATALOG_ATTRIBUTE: catalog_name, "connector": spec.connector}
+    return {
+        "provisioned": True,
+        "queryable": granted,
+        TRINO_CATALOG_ATTRIBUTE: catalog_name,
+        "connector": spec.connector,
+    }
+
+
+def _granted_schemas(item: dict[str, Any], config: dict[str, Any]) -> list[str]:
+    """Discovered schemas; a lakehouse source with none falls back to its database (the schema in its catalog)."""
+    schemas = [str(s) for s in item.get("discoveredSchemas") or [] if s]
+    if not schemas and item.get("sourceSubType") == DatabaseSubType.GLUE_DATABASE.value:
+        database = item.get("athenaDatabase") or config.get("databaseName")
+        schemas = [str(database)] if database else []
+    return schemas
 
 
 def teardown(
     item: dict[str, Any],
     *,
+    namespace_id: str,
     source_id: str,
     expected_name: str,
     drop_catalog: Callable[..., None] = trino_catalog.drop_catalog,
+    revoke_grant: Callable[..., bool] = opa_grants.revoke_source_grant,
 ) -> bool:
-    """Drop the source's catalog on delete; False when Trino refused (the row must stay).
+    """Revoke the source's OPA grant and drop its catalog on delete; False when Trino refused (the row must stay).
 
-    Keyed off the name derived from the source id: a stored name that differs is
-    logged and left alone, so a seeded value cannot drop another source's catalog.
+    The catalog is keyed off the name derived from the source id: a stored name that
+    differs is logged and left alone, so a seeded value cannot drop another source's
+    catalog. A failed revoke is logged, not raised, as the Lake Formation revoke is:
+    the grant names a catalog that is dropped next, so it can no longer read anything.
     """
+    if not revoke_grant(namespace_id=namespace_id, source_id=source_id):
+        logger.warning("opa_grant_left_on_delete", namespace_id=namespace_id, source_id=source_id)
     stored = item.get(TRINO_CATALOG_ATTRIBUTE) or ""
     if not stored:
         return True
