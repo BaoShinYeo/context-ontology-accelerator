@@ -3,6 +3,7 @@
 
 import architecture from '@docs/architecture.md?raw'
 import deploying from '@docs/deploying.md?raw'
+import deployingOnprem from '@docs/deploying-onprem.md?raw'
 import namespaces from '@docs/namespaces.md?raw'
 import authenticationSetup from '@docs/authentication-setup.md?raw'
 import rolePermissions from '@docs/role-permission-management.md?raw'
@@ -32,6 +33,7 @@ import smithyCodegen from '@docs/smithy-codegen.md?raw'
 export type PageId =
   | 'architecture'
   | 'deploying'
+  | 'deploying-onprem'
   | 'namespaces'
   | 'authentication-setup'
   | 'role-permissions'
@@ -61,6 +63,7 @@ export type PageId =
 export const pages: Record<PageId, string> = {
   architecture,
   deploying,
+  'deploying-onprem': deployingOnprem,
   namespaces,
   'authentication-setup': authenticationSetup,
   'role-permissions': rolePermissions,

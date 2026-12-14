@@ -1,0 +1,82 @@
+{{- if .Values.keycloak.realmImport.enabled }}
+{{- $k := .Values.keycloak.realm -}}
+{{- $web := include "coa.webOrigin" . -}}
+{{- $audience := include "coa.tpl" (list .Values.env.COA_OIDC_AUDIENCE .) -}}
+{{- $mappers := list
+  (dict "name" "groups" "protocol" "openid-connect" "protocolMapper" "oidc-group-membership-mapper"
+    "config" (dict "full.path" "false" "claim.name" $k.groupClaim "id.token.claim" "true" "access.token.claim" "true" "userinfo.token.claim" "true"))
+  (dict "name" "realm-roles" "protocol" "openid-connect" "protocolMapper" "oidc-usermodel-realm-role-mapper"
+    "config" (dict "claim.name" "roles" "multivalued" "true" "jsonType.label" "String" "id.token.claim" "true" "access.token.claim" "true" "userinfo.token.claim" "true"))
+  (dict "name" "coa-audience" "protocol" "openid-connect" "protocolMapper" "oidc-audience-mapper"
+    "config" (dict "included.custom.audience" $audience "access.token.claim" "true" "id.token.claim" "false"))
+-}}
+{{- $roles := list -}}
+{{- range $k.roles }}
+{{- $roles = append $roles (dict "name" .name "description" (.description | default "")) -}}
+{{- end }}
+{{- $groups := list -}}
+{{- range $k.claimsMappings }}
+{{- $groups = append $groups (dict "name" .groupValue "realmRoles" .mappedRoles) -}}
+{{- end }}
+{{- $webClient := dict
+  "clientId" $k.webClientId
+  "name" "COA web app"
+  "enabled" true
+  "publicClient" true
+  "protocol" "openid-connect"
+  "standardFlowEnabled" true
+  "implicitFlowEnabled" false
+  "directAccessGrantsEnabled" (eq .Values.global.environment "dev")
+  "redirectUris" (concat (list (printf "%s/authenticate/*" $web) (printf "%s/*" $web)) $k.redirectUris)
+  "webOrigins" (list $web)
+  "attributes" (dict "pkce.code.challenge.method" "S256" "post.logout.redirect.uris" (printf "%s/*" $web))
+  "protocolMappers" $mappers
+-}}
+{{- /* IDE integrations: public PKCE client with localhost redirect and 24h tokens (mcpClient in the AWS stack). */ -}}
+{{- $mcpClient := dict
+  "clientId" $k.mcpClientId
+  "name" "COA MCP (IDE integrations)"
+  "enabled" true
+  "publicClient" true
+  "protocol" "openid-connect"
+  "standardFlowEnabled" true
+  "implicitFlowEnabled" false
+  "directAccessGrantsEnabled" (eq .Values.global.environment "dev")
+  "redirectUris" $k.mcpRedirectUris
+  "attributes" (dict "pkce.code.challenge.method" "S256" "access.token.lifespan" "86400" "client.session.max.lifespan" "2592000" "client.session.idle.timeout" "2592000")
+  "protocolMappers" $mappers
+-}}
+{{- $realm := dict
+  "realm" $k.name
+  "enabled" true
+  "sslRequired" "external"
+  "registrationAllowed" false
+  "accessTokenLifespan" 3600
+  "ssoSessionIdleTimeout" 43200
+  "ssoSessionMaxLifespan" 43200
+  "roles" (dict "realm" $roles)
+  "groups" $groups
+  "clients" (list $webClient $mcpClient)
+-}}
+{{- if $k.initialAdmin.enabled }}
+{{- $_ := set $realm "users" (list (dict
+  "username" $k.initialAdmin.username
+  "email" $k.initialAdmin.username
+  "emailVerified" true
+  "enabled" true
+  "groups" (list "/Admin")
+  "credentials" (list (dict "type" "password" "value" (required "keycloak.realm.initialAdmin.password is required" $k.initialAdmin.password) "temporary" false)))) -}}
+{{- end }}
+# Mount into Keycloak's /opt/keycloak/data/import and start it with
+# `start --import-realm` (keycloakx: extraVolumes/extraVolumeMounts).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "coa.fullname" . }}-keycloak-realm
+  labels:
+    {{- include "coa.componentLabels" (dict "root" . "name" "keycloak-realm") | nindent 4 }}
+    coa.io/keycloak-realm: {{ $k.name | quote }}
+data:
+  {{ $k.name }}-realm.json: |
+    {{- toPrettyJson $realm | nindent 4 }}
+{{- end }}

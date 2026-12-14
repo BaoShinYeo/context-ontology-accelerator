@@ -1,0 +1,15 @@
+{{- $root := . -}}
+{{- $cfg := dict -}}
+{{- range $k, $v := .Values.config -}}
+{{- $_ := set $cfg $k (include "coa.tpl" (list $v $root)) -}}
+{{- end -}}
+{{- $_ := set $cfg "CLAIMS_MAPPINGS" .Values.keycloak.realm.claimsMappings -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "coa.configMapName" . }}
+  labels:
+    {{- include "coa.labels" . | nindent 4 }}
+data:
+  {{ base .Values.env.COA_CONFIG_FILE }}: |
+    {{- toPrettyJson $cfg | nindent 4 }}

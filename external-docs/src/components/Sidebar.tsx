@@ -9,7 +9,10 @@ type NavSection = {
 }
 
 const SECTIONS: NavSection[] = [
-  { stage: 'Overview', items: [{ id: 'architecture', label: 'Architecture' }] },
+  { stage: 'Overview', items: [
+    { id: 'architecture', label: 'Architecture' },
+    { id: 'deploying-onprem', label: 'Deploying On-Prem' },
+  ]},
   { stage: 'Administrate', items: [
     { id: 'namespaces', label: 'Namespaces' },
     { id: 'authentication-setup', label: 'Authentication' },

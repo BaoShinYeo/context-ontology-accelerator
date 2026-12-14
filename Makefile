@@ -171,3 +171,27 @@ web-dev:
 vkg-dev:
 	docker build -t vkg-local packages/vkg/
 	docker run --rm -p 8080:8080 -e ONTOLOGY_BUCKET=local -e NAMESPACE=default -e VERSION=latest vkg-local
+
+# ── On-prem profile (Kubernetes + Helm) ─────────────────────────────────────
+.PHONY: onprem-dev-up onprem-dev-down onprem-images onprem-lint
+
+## Local k3d cluster with the foundation (when present) and app charts.
+onprem-dev-up:
+	./scripts/onprem/dev-up.sh
+
+onprem-dev-down:
+	./scripts/onprem/dev-down.sh
+
+## Build the COA images (TAG, REGISTRY, PUSH, IMAGES, EXTRA_CA_CERT; see the script).
+onprem-images:
+	./scripts/onprem/build-images.sh
+
+onprem-lint:
+	./scripts/onprem/sync-chart-files.sh
+	helm lint deploy/helm/coa --strict
+	helm lint deploy/helm/coa --strict -f deploy/helm/coa/values-dev.yaml
+	helm template coa deploy/helm/coa -f deploy/helm/coa/values-dev.yaml > /dev/null
+	@if command -v kubeconform >/dev/null; then \
+		helm template coa deploy/helm/coa | kubeconform -strict -summary -ignore-missing-schemas; \
+	else echo "kubeconform not installed; skipped schema validation"; fi
+	@if command -v shellcheck >/dev/null; then shellcheck scripts/onprem/*.sh deploy/docker/web-app/*.sh; fi

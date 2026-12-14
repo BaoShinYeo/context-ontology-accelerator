@@ -1,0 +1,15 @@
+apiVersion: v2
+name: coa
+description: >-
+  Context Ontology Accelerator application services for the on-prem profile
+  (Kubernetes + Helm). Expects the third-party services from the
+  coa-foundation chart (PostgreSQL, S3-compatible storage, OpenSearch,
+  OpenBao, Keycloak, Temporal, RabbitMQ, LiteLLM, Trino, OPA, ...).
+type: application
+version: 0.1.0
+# Kept in step with the repo-root VERSION file.
+appVersion: "0.4.0"
+kubeVersion: ">=1.29.0-0"
+keywords: [coa, on-prem, ontology]
+annotations:
+  licenses: Apache-2.0
