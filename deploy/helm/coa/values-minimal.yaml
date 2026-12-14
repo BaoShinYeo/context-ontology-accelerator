@@ -132,6 +132,9 @@ vkg:
   enabled: true
   namespaces: [default]
   spec:
+    # Until a namespace publishes an ontology, VKG runs degraded and /health is 503
+    # (translations are refused); a TCP probe keeps it from being restarted meanwhile.
+    probe: { type: tcp }
     resources:
       requests: { cpu: 50m, memory: 512Mi }
       limits: { memory: 1Gi }

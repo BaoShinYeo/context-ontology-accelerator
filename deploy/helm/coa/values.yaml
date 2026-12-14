@@ -37,6 +37,8 @@ foundation:
 env:
   COA_PLATFORM: onprem
   AWS_REGION: us-east-1
+  # botocore reads AWS_DEFAULT_REGION, not AWS_REGION (Lambda sets both).
+  AWS_DEFAULT_REGION: '{{ .Values.env.AWS_REGION }}'
   AWS_ENDPOINT_URL_S3: 'http://coa-foundation-seaweedfs-s3.{{ include "coa.fns" . }}.svc:8333'
   # Host the browser uses for presigned URLs (uploads/downloads from the web app).
   COA_S3_PUBLIC_ENDPOINT_URL: '{{ .Values.routing.scheme }}://s3.{{ .Values.routing.host }}{{ include "coa.publicPort" . }}'
@@ -172,7 +174,8 @@ config:
   BUILD_BATCH_WRITE_SIZE: "5"
   BUILD_NUM_WORKERS: "4"
   EXTRACTION_NUM_WORKERS: "4"
-  WORKBENCH_BACKEND: opensearch_cypher
+  # ontology-engine stores/factory.py: Fuseki + OpenSearch (onprem_neo4j uses Neo4j).
+  WORKBENCH_BACKEND: onprem
   CATALOG_SOURCE: openmetadata
   ALLOW_NO_GUARDRAIL: "false"
 

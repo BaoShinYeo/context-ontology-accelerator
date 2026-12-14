@@ -33,6 +33,7 @@
   "protocolMappers" $mappers
 -}}
 {{- /* IDE integrations: public PKCE client with localhost redirect and 24h tokens (mcpClient in the AWS stack). */ -}}
+{{- /* Keycloak rejects client session limits above the realm's SSO limits (below). */ -}}
 {{- $mcpClient := dict
   "clientId" $k.mcpClientId
   "name" "COA MCP (IDE integrations)"
@@ -43,7 +44,7 @@
   "implicitFlowEnabled" false
   "directAccessGrantsEnabled" (eq .Values.global.environment "dev")
   "redirectUris" $k.mcpRedirectUris
-  "attributes" (dict "pkce.code.challenge.method" "S256" "access.token.lifespan" "86400" "client.session.max.lifespan" "2592000" "client.session.idle.timeout" "2592000")
+  "attributes" (dict "pkce.code.challenge.method" "S256" "access.token.lifespan" "86400" "client.session.max.lifespan" "43200" "client.session.idle.timeout" "43200")
   "protocolMappers" $mappers
 -}}
 {{- $realm := dict

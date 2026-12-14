@@ -70,7 +70,7 @@ spec:
           env:
             - { name: OS_URL, value: {{ include "coa.tpl" (list $b.opensearch.url .) | quote }} }
             - { name: OS_USER, value: {{ include "coa.tpl" (list .Values.env.COA_OPENSEARCH_USERNAME .) | quote }} }
-            {{- include "coa.bootstrapSecretEnv" (dict "env" "OS_PASSWORD" "key" "COA_OPENSEARCH_PASSWORD" "secret" $secret) | nindent 12 }}
+            {{- include "coa.bootstrapSecretEnv" (dict "env" "OS_PASSWORD" "key" "COA_OPENSEARCH_PASSWORD" "secret" $secret "optional" true) | nindent 12 }}
             - { name: INDEX, value: {{ include "coa.tpl" (list .Values.config.OSS_INDEX_PREFIX .) | quote }} }
             - { name: DIMS, value: {{ include "coa.tpl" (list .Values.env.COA_EMBED_DIMENSIONS .) | quote }} }
             - { name: SHARDS, value: {{ $b.opensearch.shards | quote }} }
