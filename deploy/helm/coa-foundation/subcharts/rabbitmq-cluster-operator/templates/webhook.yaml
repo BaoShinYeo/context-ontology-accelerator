@@ -1,0 +1,73 @@
+{{- $svc := printf "cluster-operator-webhook-service.%s.svc" .Release.Namespace -}}
+{{- $secretName := "cluster-operator-webhook-server-cert" -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- $caCert := "" -}}
+{{- $tlsCert := "" -}}
+{{- $tlsKey := "" -}}
+{{- if and $existing (index $existing.data "ca.crt") -}}
+{{- $caCert = index $existing.data "ca.crt" -}}
+{{- $tlsCert = index $existing.data "tls.crt" -}}
+{{- $tlsKey = index $existing.data "tls.key" -}}
+{{- else -}}
+{{- $days := int .Values.webhookCertValidityDays -}}
+{{- $ca := genCA "rabbitmq-cluster-operator-ca" $days -}}
+{{- $cert := genSignedCert $svc nil (list $svc (printf "%s.cluster.local" $svc)) $days $ca -}}
+{{- $caCert = $ca.Cert | b64enc -}}
+{{- $tlsCert = $cert.Cert | b64enc -}}
+{{- $tlsKey = $cert.Key | b64enc -}}
+{{- end -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "rmqo.labels" . | nindent 4 }}
+type: kubernetes.io/tls
+data:
+  ca.crt: {{ $caCert }}
+  tls.crt: {{ $tlsCert }}
+  tls.key: {{ $tlsKey }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: cluster-operator-mutating-webhook-configuration
+  labels: {{- include "rmqo.labels" . | nindent 4 }}
+webhooks:
+  - name: mrabbitmqcluster-v1beta1.kb.io
+    admissionReviewVersions: [v1]
+    clientConfig:
+      caBundle: {{ $caCert }}
+      service:
+        name: cluster-operator-webhook-service
+        namespace: {{ .Release.Namespace }}
+        path: /mutate-rabbitmq-com-v1beta1-rabbitmqcluster
+    failurePolicy: Fail
+    sideEffects: None
+    rules:
+      - apiGroups: [rabbitmq.com]
+        apiVersions: [v1beta1]
+        operations: [CREATE, UPDATE]
+        resources: [rabbitmqclusters]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: cluster-operator-validating-webhook-configuration
+  labels: {{- include "rmqo.labels" . | nindent 4 }}
+webhooks:
+  - name: vrabbitmqcluster-v1beta1.kb.io
+    admissionReviewVersions: [v1]
+    clientConfig:
+      caBundle: {{ $caCert }}
+      service:
+        name: cluster-operator-webhook-service
+        namespace: {{ .Release.Namespace }}
+        path: /validate-rabbitmq-com-v1beta1-rabbitmqcluster
+    failurePolicy: Fail
+    sideEffects: None
+    rules:
+      - apiGroups: [rabbitmq.com]
+        apiVersions: [v1beta1]
+        operations: [CREATE, UPDATE]
+        resources: [rabbitmqclusters]

@@ -1,0 +1,56 @@
+{{- /*
+S3 connection details published for COA services and in-chart consumers.
+provider=seaweedfs: credentials are generated here and fed to the SeaweedFS
+S3 gateway through `seaweedfs.s3.existingConfigSecret`.
+provider=external: point at a Ceph RGW (or any S3 API) and supply an existing
+Secret with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+*/ -}}
+{{- $os := .Values.objectStore }}
+{{- if or (eq $os.provider "external") .Values.seaweedfs.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coa-object-store
+  labels: {{- include "coa.labels" . | nindent 4 }}
+data:
+  S3_ENDPOINT: {{ include "coa.objectStore.endpoint" . | quote }}
+  S3_REGION: {{ $os.region | quote }}
+  S3_FORCE_PATH_STYLE: "true"
+  S3_BUCKETS: {{ join "," $os.buckets | quote }}
+  S3_CREDENTIALS_SECRET: {{ ternary $os.external.existingSecret "coa-object-store" (eq $os.provider "external") | quote }}
+{{- end }}
+{{- if eq $os.provider "seaweedfs" }}
+{{- if not .Values.seaweedfs.enabled }}
+{{- fail "objectStore.provider=seaweedfs requires seaweedfs.enabled=true (or set objectStore.provider=external)" }}
+{{- end }}
+{{- $ak := include "coa.secretValue" (dict "ctx" $ "name" "coa-object-store" "key" "AWS_ACCESS_KEY_ID" "length" 20) }}
+{{- $sk := include "coa.secretValue" (dict "ctx" $ "name" "coa-object-store" "key" "AWS_SECRET_ACCESS_KEY" "length" 40) }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: coa-object-store
+  labels: {{- include "coa.labels" . | nindent 4 }}
+  annotations: {{- include "coa.secretAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  AWS_ACCESS_KEY_ID: {{ $ak | quote }}
+  AWS_SECRET_ACCESS_KEY: {{ $sk | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: coa-seaweedfs-s3-config
+  labels: {{- include "coa.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  seaweedfs_s3_config: |
+    {{- dict "identities" (list (dict "name" "coa" "credentials" (list (dict "accessKey" $ak "secretKey" $sk)) "actions" (list "Admin" "Read" "List" "Tagging" "Write"))) | toPrettyJson | nindent 4 }}
+{{- else if eq $os.provider "external" }}
+{{- if .Values.seaweedfs.enabled }}
+{{- fail "objectStore.provider=external: disable the bundled SeaweedFS (seaweedfs.enabled=false)" }}
+{{- end }}
+{{- $_ := required "objectStore.external.existingSecret is required when objectStore.provider=external" $os.external.existingSecret }}
+{{- else }}
+{{- fail (printf "objectStore.provider must be 'seaweedfs' or 'external', got %q" $os.provider) }}
+{{- end }}
