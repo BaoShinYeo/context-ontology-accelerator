@@ -38,7 +38,7 @@ Opener = Callable[..., Any]
 
 
 def _grant_url(namespace_id: str, source_id: str, opa_url: str | None) -> str:
-    base = (opa_url or os.environ.get("COA_OPA_URL", "")).rstrip("/")
+    base = (opa_url or os.environ.get("COA_OPA_URL") or "").rstrip("/")
     if not base:
         raise ValueError("COA_OPA_URL is required when COA_PLATFORM=onprem")
     ns = urllib.parse.quote(namespace_id, safe="")

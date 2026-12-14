@@ -10,6 +10,7 @@ from coa_workflows.workflows.doc_ingestion import DocIngestionWorkflow
 from temporalio import activity
 from temporalio.client import WorkflowFailureError
 from temporalio.exceptions import CancelledError
+from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from .fakes import Fakes, fail, run_workflow
@@ -146,16 +147,20 @@ async def test_stop_aborts_the_execution_stops_the_task_and_reaps(temporal_env):
 
     async def hang() -> dict:
         started.set()
-        while True:
+        while not activity.is_cancelled():
             activity.heartbeat()
             await asyncio.sleep(0.05)
+        raise asyncio.CancelledError
 
     fakes = Fakes(containers={"doc-preprocessing": [hang]})
     task_queue = f"test-{uuid.uuid4()}"
-    async with Worker(
-        temporal_env.client, task_queue=task_queue, workflows=[DocIngestionWorkflow], activities=fakes.activities()
+    # Its own server: the cancelled run keeps the shared time-skipping server from
+    # skipping time, which stalls every later test that sleeps.
+    async with (
+        await WorkflowEnvironment.start_time_skipping() as env,
+        Worker(env.client, task_queue=task_queue, workflows=[DocIngestionWorkflow], activities=fakes.activities()),
     ):
-        handle = await temporal_env.client.start_workflow(
+        handle = await env.client.start_workflow(
             DocIngestionWorkflow.run, INPUT, id=f"ingest-{uuid.uuid4()}", task_queue=task_queue
         )
         await asyncio.wait_for(started.wait(), 30)

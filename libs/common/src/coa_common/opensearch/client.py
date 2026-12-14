@@ -31,7 +31,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
 import boto3
@@ -298,7 +298,7 @@ def opensearch_auth_mode() -> AuthMode:
         return "basic" if is_onprem() else "sigv4"
     if raw not in _AUTH_MODES:
         raise ValueError(f"{OPENSEARCH_AUTH_ENV}={raw!r} is not one of: {', '.join(_AUTH_MODES)}")
-    return raw
+    return cast(AuthMode, raw)
 
 
 def _pool_maxsize() -> int:
