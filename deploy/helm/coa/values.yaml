@@ -54,8 +54,8 @@ env:
   COA_LLM_FAST_MODEL: coa-fast
   COA_EMBED_MODEL: coa-embed
   COA_EMBED_DIMENSIONS: "1024"
-  # llm (LiteLLM guardrail hooks) | off
-  COA_GUARDRAIL_MODE: llm
+  # litellm (LiteLLM guardrail hooks) | none (coa_common.llm_gateway)
+  COA_GUARDRAIL_MODE: litellm
   COA_SPARQL_QUERY_URL: 'http://coa-foundation-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/query'
   COA_SPARQL_UPDATE_URL: 'http://coa-foundation-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/update'
   COA_SPARQL_GSP_URL: 'http://coa-foundation-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/data'
@@ -125,6 +125,12 @@ config:
   # Vector index prefix shared by ontology-engine, serve and metric-service
   # (ontology_vector_index_name: bare prefix = default namespace).
   OSS_ENDPOINT: '{{ .Values.config.SCL_OPENSEARCH_ENDPOINT }}'
+  # Serve (coa_serve/config.py). On onprem the graph client is the SPARQL
+  # endpoint whatever NEPTUNE_ENDPOINT says; serve only checks that it is set.
+  OPENSEARCH_ENDPOINT: '{{ .Values.config.SCL_OPENSEARCH_ENDPOINT }}'
+  NEPTUNE_ENDPOINT: '{{ .Values.env.COA_SPARQL_QUERY_URL }}'
+  # Serve rewrites "://vkg." to "://vkg-<namespace>." per request.
+  VKG_ENDPOINT: 'http://vkg.{{ include "coa.fns" . }}.svc:8080'
   OSS_INDEX: '{{ include "coa.prefix" . }}-vector-store'
   OSS_ONTOLOGY_INDEX: '{{ include "coa.prefix" . }}-vector-store'
   OSS_INDEX_PREFIX: '{{ include "coa.prefix" . }}-vector-store'
@@ -510,10 +516,11 @@ routing:
       nginx.ingress.kubernetes.io/use-regex: "true"
       nginx.ingress.kubernetes.io/proxy-body-size: 200m
     tls: []
-  # Host `routing.host`: path-prefix routes to components.
+  # Host `routing.host`: path-prefix routes to components. `stripPrefix` removes
+  # the prefix before forwarding (gateway mode): the runtimes serve /invocations.
   staticRoutes:
-    - { path: /mcp, component: mcp }
-    - { path: /serve, component: context-manager }
+    - { path: /mcp, component: mcp, stripPrefix: true }
+    - { path: /serve, component: context-manager, stripPrefix: true }
     - { path: /, component: web-app }
   # Host `routing.apiHost`: API routes ({path, method, service}). Read from
   # files/generated/routes.json (synced from deploy/generated/routes.json)

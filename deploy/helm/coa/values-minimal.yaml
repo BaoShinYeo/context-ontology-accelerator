@@ -27,7 +27,7 @@ env:
   # nomic-embed-text (foundation values-minimal.yaml ollama/litellm).
   COA_EMBED_DIMENSIONS: "768"
   # LiteLLM has no guardrail hooks configured in this profile.
-  COA_GUARDRAIL_MODE: "off"
+  COA_GUARDRAIL_MODE: none
   COA_SPARQL_QUERY_URL: 'http://coa-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/query'
   COA_SPARQL_UPDATE_URL: 'http://coa-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/update'
   COA_SPARQL_GSP_URL: 'http://coa-fuseki.{{ include "coa.fns" . }}.svc:3030/coa/data'
@@ -62,6 +62,8 @@ secretEnv:
     optional: true
 
 config:
+  # One VKG instance (vkg.namespaces below) serves every namespace here.
+  VKG_ENDPOINT: 'http://{{ include "coa.fullname" . }}-vkg-default.{{ include "coa.fns" . }}.svc:8080'
   SCL_OPENSEARCH_ENDPOINT: 'http://coa-opensearch-master.{{ include "coa.fns" . }}.svc:9200'
   ALLOW_NO_GUARDRAIL: "true"
   CATALOG_SOURCE: none

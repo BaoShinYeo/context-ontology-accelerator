@@ -54,6 +54,12 @@ spec:
     {{- if $w }}
     - matches:
         - path: { type: PathPrefix, value: {{ .path | quote }} }
+      {{- if .stripPrefix }}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
+      {{- end }}
       backendRefs:
         - name: {{ $fullname }}-{{ .component }}
           port: {{ $w.port }}
